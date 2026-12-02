@@ -5,147 +5,446 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Nifty 500 Screener</title>
 <link rel="stylesheet" href="/static/style.css">
-<script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 </head>
 <body>
 
-<aside class="sidebar">
+<div class="sidebar-backdrop" id="sidebarBackdrop" onclick="toggleSidebar(false)"></div>
+
+<aside class="sidebar" id="sidebar">
   <div class="sidebar-header">
-    <h1>Nifty 500 Screener</h1>
-    <p>LangChain-Powered Analysis</p>
+    <div class="sidebar-brand-row">
+      <h1>Nifty 500 Screener</h1>
+      <button type="button" class="sidebar-close" onclick="toggleSidebar(false)" aria-label="Close menu">&times;</button>
+    </div>
+    <p>Market Pulse &bull; Quant &bull; AI</p>
+    <span class="asof-pill" id="sidebarAsOf" style="display:none"></span>
   </div>
-  <div class="sidebar-section">Analysis Models</div>
+
+  <div class="sidebar-section">
+    <span>Watchlist</span>
+    <span id="watchlistCount" style="color:var(--muted)">0</span>
+  </div>
+  <div class="watchlist-bar" id="watchlistBar">
+    <span class="watchlist-empty">Star any stock to pin it here</span>
+  </div>
+
+  <div class="sidebar-section">Workspace &amp; Models</div>
   <ul class="analysis-list" id="analysisList">
     {% for a in analyses %}
-    {# data-id is the internal analysis id (11 = Ask AI, 12-14 = statements);
-       the visible number is the position in the list so it always reads 1..N. #}
-    <li class="analysis-item" data-id="{{ a.id }}" onclick="selectAnalysis({{ a.id }}, this)">
-      <span class="num">{{ loop.index }}</span>{{ a.name }}
+    <li class="analysis-item{% if a.id == 0 %} active{% endif %}" data-id="{{ a.id }}" onclick="selectAnalysis({{ a.id }}, this)">
+      <span class="num">{{ loop.index }}</span>
+      <span>{{ a.name }}</span>
+      {% if a.id in [12, 13, 14, 15, 16] %}<span class="ext-badge">&#8599;</span>{% endif %}
     </li>
     {% endfor %}
   </ul>
 </aside>
 
 <main class="main">
-  <div class="search-bar">
-    <div class="search-container">
-      <span class="search-icon">&#128269;</span>
-      <input type="text" class="search-input" id="searchInput" placeholder="Search ticker or company name..." autocomplete="off">
-      <div class="dropdown" id="dropdown"></div>
-    </div>
-  </div>
-
-  <div class="empty-state" id="emptyState">
-    <div class="icon">&#128202;</div>
-    <p>Select a ticker to view stock data, then pick an analysis from the sidebar.</p>
-  </div>
-
-  <div class="stock-overview" id="stockOverview" style="display:none">
-    <div class="overview-header">
-      <div class="overview-header-top">
-        <div class="overview-tags">
-          <h2 id="overviewTicker"></h2>
-          <span class="company-name" id="overviewName"></span>
-          <span class="sector-tag" id="overviewSector"></span>
-          <span class="industry-tag" id="overviewIndustry"></span>
-        </div>
-        <div class="overview-btns">
-          <a class="cf-link-btn" id="overviewCashFlowBtn" href="#" onclick="event.preventDefault(); openCashFlow();">Cash Flow &rarr;</a>
-          <a class="cf-link-btn" id="overviewBalanceSheetBtn" href="#" onclick="event.preventDefault(); openBalanceSheet();">Balance Sheet &rarr;</a>
-        </div>
+  <div class="top-bar">
+    <div class="top-bar-left">
+      <button type="button" class="menu-toggle" onclick="toggleSidebar(true)" aria-label="Open menu">&#9776;</button>
+      <div class="search-container">
+        <span class="search-icon">&#128269;</span>
+        <input type="text" class="search-input" id="searchInput" placeholder="Search ticker or company name..." autocomplete="off">
+        <button type="button" class="search-clear" id="searchClear" onclick="clearTicker()" title="Back to Screener">&times;</button>
+        <span class="search-kbd">/</span>
+        <div class="dropdown" id="dropdown"></div>
       </div>
     </div>
-    <div class="metrics-grid" id="overviewMetrics"></div>
+    <div class="top-actions">
+      <button type="button" class="top-pill-btn" id="lastTickerBtn" style="display:none" onclick="openLastTicker()"></button>
+      <button type="button" class="top-pill-btn primary" onclick="openCompareView()">
+        Compare <span class="count-badge" id="compareCount">0</span>
+      </button>
+      <button type="button" class="top-pill-btn" onclick="jumpToScreener()">Screener</button>
+      <button type="button" class="top-pill-btn" onclick="jumpToChat()">Ask AI</button>
+    </div>
   </div>
+
+  <div class="error" id="errorBox" style="display:none"></div>
 
   <div class="loading" id="loading">
     <div class="spinner"></div>
     <div class="loading-text" id="loadingText">Loading...</div>
   </div>
 
+  <!-- ================= MARKET PULSE & VISUAL SCREENER ================= -->
+  <section class="screener-view" id="screenerView">
+    <div class="pulse-grid" id="pulseGrid"></div>
+
+    <div class="leaders-grid" id="leadersGrid" style="display:none">
+      <div class="panel-card">
+        <div class="panel-head"><h3>Top Gainers</h3><span class="sub">1D %</span></div>
+        <div class="leader-list" id="gainersList"></div>
+      </div>
+      <div class="panel-card">
+        <div class="panel-head"><h3>Top Losers</h3><span class="sub">1D %</span></div>
+        <div class="leader-list" id="losersList"></div>
+      </div>
+      <div class="panel-card">
+        <div class="panel-head"><h3>Factor Leaders</h3><span class="sub">Composite 0-100</span></div>
+        <div class="leader-list" id="leadersList"></div>
+      </div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-head">
+        <h3>Sector Performance</h3>
+        <span class="sub">Click a sector to filter the screener</span>
+      </div>
+      <div class="sector-strip" id="sectorStrip"></div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-head">
+        <div>
+          <h3>Nifty 500 Visual Screener</h3>
+          <span class="sub" id="screenerCountText">Loading stocks...</span>
+        </div>
+        <div class="filter-actions">
+          <button type="button" class="btn-sm" onclick="resetScreenerFilters()">Reset Filters</button>
+          <button type="button" class="btn-sm accent" onclick="exportScreenerCSV()">Export CSV</button>
+        </div>
+      </div>
+
+      <div class="preset-strip" id="presetStrip"></div>
+      <p class="preset-desc" id="presetDesc"></p>
+
+      <div class="filter-bar">
+        <div class="filter-field">
+          <label for="fQuery">Search</label>
+          <input type="text" id="fQuery" placeholder="Ticker, name, industry..." oninput="debouncedScreen()">
+        </div>
+        <div class="filter-field">
+          <label for="fSector">Sector</label>
+          <select id="fSector" onchange="runVisualScreener()">
+            <option value="">All Sectors</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="fPeMax">Max P/E</label>
+          <input type="number" id="fPeMax" placeholder="e.g. 25" step="1" oninput="debouncedScreen()">
+        </div>
+        <div class="filter-field">
+          <label for="fRoeMin">Min ROE %</label>
+          <input type="number" id="fRoeMin" placeholder="e.g. 15" step="1" oninput="debouncedScreen()">
+        </div>
+        <div class="filter-field">
+          <label for="fMcapMin">Min MCap (Cr)</label>
+          <input type="number" id="fMcapMin" placeholder="e.g. 10000" step="1000" oninput="debouncedScreen()">
+        </div>
+        <div class="filter-field">
+          <label for="fRsiMax">Max RSI (14)</label>
+          <input type="number" id="fRsiMax" placeholder="e.g. 40" step="1" oninput="debouncedScreen()">
+        </div>
+        <div class="filter-field">
+          <label for="fUpsideMin">Min Upside %</label>
+          <input type="number" id="fUpsideMin" placeholder="e.g. 15" step="1" oninput="debouncedScreen()">
+        </div>
+      </div>
+
+      <div class="visual-table-wrap">
+        <table class="visual-table" id="visualTable">
+          <thead>
+            <tr>
+              <th class="left" onclick="sortScreener('ticker')">Stock</th>
+              <th class="left" onclick="sortScreener('sector')">Sector</th>
+              <th onclick="sortScreener('price')">Price</th>
+              <th onclick="sortScreener('day_change_pct')">1D %</th>
+              <th onclick="sortScreener('market_cap')">MCap</th>
+              <th onclick="sortScreener('pe')">P/E</th>
+              <th onclick="sortScreener('roe')">ROE %</th>
+              <th onclick="sortScreener('rsi')">RSI</th>
+              <th onclick="sortScreener('pos_52w')">52W Pos</th>
+              <th onclick="sortScreener('upside_pct')">Target Upside</th>
+              <th onclick="sortScreener('composite_score')">Score</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="visualTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= STOCK OVERVIEW ================= -->
+  <div class="stock-overview" id="stockOverview" style="display:none">
+    <div class="overview-header">
+      <div class="overview-header-top">
+        <div>
+          <div class="overview-tags">
+            <h2 id="overviewTicker"></h2>
+            <span class="company-name" id="overviewName"></span>
+            <span class="sector-tag" id="overviewSector"></span>
+            <span class="industry-tag" id="overviewIndustry"></span>
+            <span class="grade-pill" id="overviewGrade" style="display:none"></span>
+          </div>
+          <div class="price-hero" style="margin-top:8px">
+            <span class="ph-price" id="overviewPrice"></span>
+            <span class="ph-chg" id="overviewChg" style="display:none"></span>
+            <div class="range-52w" id="overviewRangeWrap" style="display:none">
+              <span id="overview52Low"></span>
+              <div class="range-bar">
+                <div class="range-fill" id="overviewRangeFill"></div>
+                <div class="range-dot" id="overviewRangeDot"></div>
+              </div>
+              <span id="overview52High"></span>
+            </div>
+          </div>
+        </div>
+        <div class="overview-btns">
+          <button type="button" class="cf-link-btn secondary" id="overviewWatchBtn" onclick="toggleWatchlistCurrent()">&#9734; Watchlist</button>
+          <button type="button" class="cf-link-btn secondary" id="overviewCompareBtn" onclick="toggleCompareCurrent()">+ Compare</button>
+          <a class="cf-link-btn" href="#" onclick="event.preventDefault(); openQuant();">Quant &rarr;</a>
+          <a class="cf-link-btn" href="#" onclick="event.preventDefault(); openCashFlow();">Cash Flow &rarr;</a>
+          <a class="cf-link-btn" href="#" onclick="event.preventDefault(); openBalanceSheet();">Balance Sheet &rarr;</a>
+          <a class="cf-link-btn" href="#" onclick="event.preventDefault(); openIncomeStatement();">Income Stmt &rarr;</a>
+          <a class="cf-link-btn" href="#" onclick="event.preventDefault(); openStatArb();">Stat-Arb &rarr;</a>
+        </div>
+      </div>
+      <div class="quick-tabs" id="overviewQuickTabs"></div>
+    </div>
+
+    <div class="metrics-grid" id="overviewMetrics"></div>
+    <div id="overviewTechSection" style="display:none;margin-bottom:18px">
+      <div class="panel-head" style="margin-bottom:10px">
+        <div>
+          <h3 style="font-size:.86rem;color:var(--cyan)">Technical Indicators</h3>
+          <span class="sub">Click any indicator card or pick from the full list to plot all historical values from stock_data</span>
+        </div>
+        <select id="overviewIndSelect" onchange="loadOverviewIndicator(this.value)" style="background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:6px 10px;font-size:.78rem"></select>
+      </div>
+      <div class="metrics-grid" id="overviewTechMetrics" style="margin-bottom:14px"></div>
+      <div class="overview-chart" id="overviewIndChart" style="display:none"></div>
+    </div>
+    <div class="overview-chart" id="overviewChart" style="display:none"></div>
+  </div>
+
+  <!-- ================= ANALYSIS RESULTS ================= -->
   <div class="results" id="results" style="display:none">
     <div class="results-header">
       <span class="analysis-tag" id="resultAnalysis"></span>
+      <button type="button" class="btn-sm" onclick="askAiAboutAnalysis()">Ask AI to explain &rarr;</button>
     </div>
     <div class="metrics-grid" id="metricsGrid"></div>
     <div class="results-chart" id="resultsChart"></div>
     <div class="summary" id="summarySection">
-      <h3>Key Insights</h3>
+      <div class="summary-head">
+        <h3>Key Insights</h3>
+      </div>
       <ul id="summaryList"></ul>
     </div>
   </div>
 
-  <div class="error" id="errorBox" style="display:none"></div>
+  <!-- ================= SIDE-BY-SIDE COMPARE ================= -->
+  <section class="compare-view" id="compareView" style="display:none">
+    <div class="panel-card">
+      <div class="panel-head">
+        <div>
+          <h3>Side-by-Side Stock Comparison</h3>
+          <span class="sub">Compare 2 to 4 Nifty 500 stocks across Valuation, Profitability, Growth, Health &amp; Factor Ranks</span>
+        </div>
+        <button type="button" class="btn-sm" onclick="closeCompareView()">&larr; Back</button>
+      </div>
+      <div class="compare-chips" id="compareChips"></div>
+      <div class="filter-bar" style="margin-top:12px;grid-template-columns:1fr auto">
+        <div class="filter-field" style="position:relative">
+          <label for="compareAddInput">Add stock to comparison</label>
+          <input type="text" id="compareAddInput" placeholder="Type ticker or company name (e.g. INFY, HDFCBANK)..." autocomplete="off">
+          <div class="dropdown" id="compareDropdown"></div>
+        </div>
+        <button type="button" class="btn-sm" onclick="clearCompare()">Clear All</button>
+      </div>
+    </div>
 
+    <div class="panel-card" id="compareRadarCard" style="display:none">
+      <div class="panel-head"><h3>Multi-Factor Percentile Radar</h3><span class="sub">0 = weakest, 100 = strongest across Nifty 500</span></div>
+      <div id="compareRadarChart"></div>
+    </div>
+
+    <div class="panel-card" id="compareTableCard" style="display:none">
+      <div class="compare-table-wrap">
+        <table class="compare-table" id="compareTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ASK AI CHAT ================= -->
   <div class="chat-view" id="chatView" style="display:none">
     <div class="chat-view-header">
-      <span class="analysis-tag">Ask AI</span>
-      <span class="chat-context" id="chatContext"></span>
+      <div>
+        <span class="analysis-tag">Ask AI</span>
+        <span class="chat-context" id="chatContext"></span>
+      </div>
+      <button type="button" class="btn-sm" onclick="clearCurrentChat()">New Chat</button>
     </div>
+    <div class="chat-prompts" id="chatPrompts"></div>
     <div class="chat-messages" id="chatMessages"></div>
     <div class="chat-input-row">
-      <input type="text" class="chat-input" id="chatInput" placeholder="Ask about any stock or financial topic..." onkeydown="if(event.key==='Enter')sendChat()">
+      <input type="text" class="chat-input" id="chatInput" placeholder="Ask about any stock, screen criteria, or financial topic..." onkeydown="if(event.key==='Enter')sendChat()">
       <button class="chat-send" id="chatSend" onclick="sendChat()">Send</button>
     </div>
   </div>
 </main>
 
 <script>
+const ANALYSES = {{ analyses | tojson }};
 let tickers = [];
-let selectedAnalysis = null;
+let selectedAnalysis = 0; // 0 = Market Pulse & Screener
 let selectedTicker = null;
 let chatHistory = [];
+let chatSessionLoaded = null;
 
-const CHAT_HISTORY_KEY = "nifty500.chat.v1";
+// Screener state
+let pulseData = null;
+let activePreset = "all";
+let screenerSortBy = "composite_score";
+let screenerSortDir = "desc";
+let screenerRows = [];
+let screenTimer = null;
+
+// Persistence keys
 const LAST_TICKER_KEY = "nifty500.lastTicker.v1";
+const SESSION_KEY = "nifty500.session.v1";
+const WATCHLIST_KEY = "nifty500.watchlist.v1";
+const COMPARE_KEY = "nifty500.compare.v1";
 
-// History is stored per ticker (plus a "GENERAL" bucket when no stock is
-// selected) so follow-up questions always keep their original context, and so
-// the conversation survives page reloads and the statement dashboards, which
-// navigate away to separate pages.
-function chatStoreKey() {
-  return CHAT_HISTORY_KEY + "." + (selectedTicker || "GENERAL");
+let watchlist = loadList(WATCHLIST_KEY);
+let compareList = loadList(COMPARE_KEY);
+
+function loadList(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = JSON.parse(raw || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) { return []; }
+}
+function saveList(key, arr) {
+  try { localStorage.setItem(key, JSON.stringify(arr)); } catch (e) {}
 }
 
-function loadChatHistory() {
-  try {
-    const raw = localStorage.getItem(chatStoreKey());
-    const parsed = raw ? JSON.parse(raw) : [];
-    chatHistory = Array.isArray(parsed)
-      ? parsed.filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-      : [];
-  } catch (e) {
-    console.warn("[chat] could not restore history:", e);
-    chatHistory = [];
+function toggleSidebar(open) {
+  document.getElementById("sidebar").classList.toggle("open", !!open);
+  document.getElementById("sidebarBackdrop").classList.toggle("show", !!open);
+}
+
+/* ---------------- Session & Chat History ---------------- */
+function baseSessionId() {
+  let id = null;
+  try { id = sessionStorage.getItem(SESSION_KEY); } catch (e) {}
+  if (!id) {
+    id = (window.crypto && window.crypto.randomUUID)
+      ? window.crypto.randomUUID()
+      : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+    try { sessionStorage.setItem(SESSION_KEY, id); } catch (e) {}
   }
+  return id;
+}
+
+function chatSessionKey() {
+  return baseSessionId() + "." + (selectedTicker || "GENERAL");
+}
+
+async function loadChatHistory() {
+  const key = chatSessionKey();
+  if (chatSessionLoaded !== key) {
+    chatHistory = [];
+    renderChatMessages();
+  }
+  let history = [];
+  try {
+    const resp = await fetch("/api/chat/history?session_id=" + encodeURIComponent(key));
+    if (resp.ok) {
+      const data = await resp.json();
+      if (Array.isArray(data.history)) history = data.history;
+    }
+  } catch (e) {}
+  if (chatSessionKey() !== key) return;
+  chatHistory = history;
+  chatSessionLoaded = key;
   renderChatMessages();
 }
 
-function saveChatHistory() {
-  const trimmed = chatHistory.slice(-200);
-  try {
-    localStorage.setItem(chatStoreKey(), JSON.stringify(trimmed));
-  } catch (e) {
-    // Quota exceeded — keep only the most recent turns.
-    try { localStorage.setItem(chatStoreKey(), JSON.stringify(trimmed.slice(-40))); } catch (e2) {}
+function clearCurrentChat() {
+  chatHistory = [];
+  chatSessionLoaded = null;
+  try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
+  renderChatMessages();
+  renderChatPrompts();
+}
+
+/* ---------------- Watchlist & Compare ---------------- */
+function renderWatchlist() {
+  const bar = document.getElementById("watchlistBar");
+  document.getElementById("watchlistCount").textContent = watchlist.length;
+  if (!watchlist.length) {
+    bar.innerHTML = '<span class="watchlist-empty">Star any stock to pin it here</span>';
+  } else {
+    bar.innerHTML = watchlist.map(sym =>
+      '<span class="wl-chip' + (selectedTicker === sym ? ' active' : '') + '" onclick="openTickerSymbol(\'' + escapeAttr(sym) + '\')">' +
+        '<span>' + escapeHtml(sym.replace('.NS', '')) + '</span>' +
+        '<span class="wl-rm" onclick="event.stopPropagation(); toggleWatchlist(\'' + escapeAttr(sym) + '\')">&times;</span>' +
+      '</span>'
+    ).join("");
+  }
+  updateOverviewActionButtons();
+}
+
+function toggleWatchlist(sym) {
+  if (!sym) return;
+  const idx = watchlist.indexOf(sym);
+  if (idx >= 0) watchlist.splice(idx, 1);
+  else watchlist.unshift(sym);
+  saveList(WATCHLIST_KEY, watchlist);
+  renderWatchlist();
+  if (screenerRows.length) renderScreenerTable();
+}
+
+function toggleWatchlistCurrent() {
+  if (selectedTicker) toggleWatchlist(selectedTicker);
+}
+
+function renderCompareBadge() {
+  document.getElementById("compareCount").textContent = compareList.length;
+  updateOverviewActionButtons();
+}
+
+function toggleCompare(sym) {
+  if (!sym) return;
+  const idx = compareList.indexOf(sym);
+  if (idx >= 0) {
+    compareList.splice(idx, 1);
+  } else {
+    if (compareList.length >= 4) compareList.shift();
+    compareList.push(sym);
+  }
+  saveList(COMPARE_KEY, compareList);
+  renderCompareBadge();
+  if (screenerRows.length) renderScreenerTable();
+}
+
+function toggleCompareCurrent() {
+  if (selectedTicker) toggleCompare(selectedTicker);
+}
+
+function updateOverviewActionButtons() {
+  const wb = document.getElementById("overviewWatchBtn");
+  const cb = document.getElementById("overviewCompareBtn");
+  if (wb && selectedTicker) {
+    const on = watchlist.includes(selectedTicker);
+    wb.classList.toggle("active", on);
+    wb.innerHTML = on ? "&#9733; Watchlisted" : "&#9734; Watchlist";
+  }
+  if (cb && selectedTicker) {
+    const on = compareList.includes(selectedTicker);
+    cb.classList.toggle("active", on);
+    cb.textContent = on ? "✓ In Compare" : "+ Compare";
   }
 }
 
-function rememberLastTicker(ticker) {
-  try {
-    if (ticker) localStorage.setItem(LAST_TICKER_KEY, ticker);
-  } catch (e) { /* ignore */ }
-}
-
-function restoreLastTicker() {
-  if (selectedTicker || searchInput.value.trim()) return;
-  let last = null;
-  try { last = localStorage.getItem(LAST_TICKER_KEY); } catch (e) { return; }
-  if (!last) return;
-  const match = tickers.find(o => o.symbol === last);
-  if (match) pickTicker(match);
-}
-
+/* ---------------- Tickers & Search ---------------- */
 const searchInput = document.getElementById("searchInput");
 const dropdown = document.getElementById("dropdown");
 let activeIdx = -1;
@@ -161,124 +460,35 @@ function loadTickers(retries) {
       tickers = d.filter(o => o && o.symbol);
       tickersState = "ready";
       renderDropdown();
-      restoreLastTicker();
+      showLastTickerChip();
     })
     .catch(err => {
-      console.error("[tickers] load failed:", err);
-      if (retries > 0) {
-        setTimeout(() => loadTickers(retries - 1), 2500);
-        return;
-      }
+      if (retries > 0) { setTimeout(() => loadTickers(retries - 1), 2000); return; }
       tickersState = "error";
       renderDropdown();
     });
 }
 loadTickers(1);
 
-function injectPlotlyHTML(container, html) {
-  container.innerHTML = html;
-  container.querySelectorAll("script").forEach(function(old) {
-    var s = document.createElement("script");
-    if (old.src) s.src = old.src;
-    else s.textContent = old.textContent;
-    document.head.appendChild(s);
-  });
-}
-
-function selectAnalysis(id, el) {
-  console.log('[selectAnalysis] id=', id, 'selectedTicker=', selectedTicker);
-  document.querySelectorAll(".analysis-item").forEach(e=>e.classList.remove("active"));
-  el.classList.add("active");
-  selectedAnalysis = id;
-
-  if (id === 11) {
-    showChatView();
-  } else if (id === 12) {
-    hideChatView();
-    if (selectedTicker) {
-      openCashFlow();
-    } else {
-      document.getElementById("errorBox").textContent = "Please select a ticker first.";
-      document.getElementById("errorBox").style.display = "block";
-      document.getElementById("errorBox").scrollIntoView({behavior: 'smooth', block: 'center'});
-    }
-  } else if (id === 13) {
-    hideChatView();
-    if (selectedTicker) {
-      openBalanceSheet();
-    } else {
-      document.getElementById("errorBox").textContent = "Please select a ticker first.";
-      document.getElementById("errorBox").style.display = "block";
-      document.getElementById("errorBox").scrollIntoView({behavior: 'smooth', block: 'center'});
-    }
-  } else if (id === 14) {
-    hideChatView();
-    if (selectedTicker) {
-      openIncomeStatement();
-    } else {
-      document.getElementById("errorBox").textContent = "Please select a ticker first.";
-      document.getElementById("errorBox").style.display = "block";
-      document.getElementById("errorBox").scrollIntoView({behavior: 'smooth', block: 'center'});
-    }
-  } else {
-    hideChatView();
-    if (selectedTicker) {
-      console.log('[selectAnalysis] calling runAnalysis');
-      runAnalysis();
-    } else {
-      console.warn('[selectAnalysis] selectedTicker is falsy, not running analysis');
-      document.getElementById("errorBox").textContent = "Please select a ticker first.";
-      document.getElementById("errorBox").style.display = "block";
-      document.getElementById("errorBox").scrollIntoView({behavior: 'smooth', block: 'center'});
-    }
+function showLastTickerChip() {
+  let last = null;
+  try { last = localStorage.getItem(LAST_TICKER_KEY); } catch (e) {}
+  const btn = document.getElementById("lastTickerBtn");
+  if (last && tickers.some(t => t.symbol === last)) {
+    btn.textContent = "Recent: " + last.replace(".NS", "");
+    btn.style.display = "inline-flex";
   }
 }
 
-function openCashFlow() {
-  if (!selectedTicker) {
-    document.getElementById("errorBox").textContent = "Please select a ticker first.";
-    document.getElementById("errorBox").style.display = "block";
-    return;
-  }
-  window.location.href = "/cashflow/" + encodeURIComponent(selectedTicker);
+function openLastTicker() {
+  let last = null;
+  try { last = localStorage.getItem(LAST_TICKER_KEY); } catch (e) {}
+  if (last) openTickerSymbol(last);
 }
 
-function openBalanceSheet() {
-  if (!selectedTicker) {
-    document.getElementById("errorBox").textContent = "Please select a ticker first.";
-    document.getElementById("errorBox").style.display = "block";
-    return;
-  }
-  window.location.href = "/balance_sheet/" + encodeURIComponent(selectedTicker);
-}
-
-function openIncomeStatement() {
-  if (!selectedTicker) {
-    document.getElementById("errorBox").textContent = "Please select a ticker first.";
-    document.getElementById("errorBox").style.display = "block";
-    return;
-  }
-  window.location.href = "/income_statement/" + encodeURIComponent(selectedTicker);
-}
-
-function hideChatView() {
-  document.getElementById("chatView").style.display = "none";
-  if (selectedTicker) {
-    document.getElementById("stockOverview").style.display = "block";
-  }
-}
-
-function showChatView() {
-  document.getElementById("emptyState").style.display = "none";
-  document.getElementById("results").style.display = "none";
-  document.getElementById("stockOverview").style.display = "none";
-  document.getElementById("chatView").style.display = "flex";
-  updateChatContext();
-  const chatMessages = document.getElementById("chatMessages");
-  requestAnimationFrame(() => {
-    chatMessages.scrollTop = chatMessages.scrollHeight;
-    document.getElementById("chatInput").focus();
-  });
+function openTickerSymbol(symbol) {
+  const match = tickers.find(o => o.symbol === symbol) || { symbol: symbol, name: symbol };
+  pickTicker(match);
 }
 
 function matchScore(o, q) {
@@ -292,54 +502,34 @@ function matchScore(o, q) {
   return -1;
 }
 
-function setDropdownVisible(show) {
-  dropdown.classList.toggle("show", !!show);
-}
+function setDropdownVisible(show) { dropdown.classList.toggle("show", !!show); }
 
 function renderDropdown() {
   const q = searchInput.value.trim().toLowerCase();
-
+  document.getElementById("searchClear").classList.toggle("show", !!searchInput.value.trim());
   if (!q) {
-    filtered = [];
-    activeIdx = -1;
-    dropdown.innerHTML = "";
-    setDropdownVisible(false);
-    return;
+    filtered = []; activeIdx = -1; dropdown.innerHTML = ""; setDropdownVisible(false); return;
   }
-
   if (tickersState === "loading") {
-    filtered = [];
-    activeIdx = -1;
     dropdown.innerHTML = '<div class="no-results">Loading ticker list&#8230;</div>';
-    setDropdownVisible(true);
-    return;
+    setDropdownVisible(true); return;
   }
-
   if (tickersState === "error") {
-    filtered = [];
-    activeIdx = -1;
-    dropdown.innerHTML = '<div class="no-results">Could not load the ticker list. ' +
-      '<button type="button" class="retry-btn" id="retryTickers">Retry</button></div>';
-    setDropdownVisible(true);
-    const retry = document.getElementById("retryTickers");
-    if (retry) retry.addEventListener("click", () => loadTickers(1));
-    return;
+    dropdown.innerHTML = '<div class="no-results">Could not load tickers. <button type="button" class="retry-btn" onclick="loadTickers(1)">Retry</button></div>';
+    setDropdownVisible(true); return;
   }
-
   filtered = tickers
-    .map(o => ({o: o, score: matchScore(o, q)}))
+    .map(o => ({ o, score: matchScore(o, q) }))
     .filter(x => x.score >= 0)
     .sort((a, b) => a.score - b.score || a.o.name.localeCompare(b.o.name))
     .slice(0, 50)
     .map(x => x.o);
-
   if (!filtered.length) {
     activeIdx = -1;
     dropdown.innerHTML = '<div class="no-results">No matching tickers</div>';
     setDropdownVisible(true);
     return;
   }
-
   if (activeIdx > filtered.length - 1) activeIdx = filtered.length - 1;
   dropdown.innerHTML = filtered.map((o, i) =>
     '<div class="dropdown-item" data-i="' + i + '">' +
@@ -359,40 +549,188 @@ function renderDropdown() {
 
 searchInput.addEventListener("input", function() {
   activeIdx = -1;
-  if (selectedTicker && this.value.trim() !== selectedTicker) {
-    selectedTicker = null;
-    loadChatHistory();   // switch to the general (no-stock) conversation
-    updateChatContext();
-    if (document.getElementById("chatView").style.display !== "flex") {
-      document.getElementById("stockOverview").style.display = "none";
-      document.getElementById("emptyState").style.display = "";
-    }
-  }
   renderDropdown();
 });
-
 searchInput.addEventListener("focus", () => {
   if (selectedTicker && searchInput.value === selectedTicker) searchInput.select();
 });
+searchInput.addEventListener("keydown", e => {
+  if (e.key === "Escape") { setDropdownVisible(false); return; }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (!dropdown.classList.contains("show")) renderDropdown();
+    if (filtered.length) pickTicker(filtered[Math.max(activeIdx, 0)]);
+    return;
+  }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!dropdown.classList.contains("show")) renderDropdown();
+    if (!filtered.length) return;
+    activeIdx = e.key === "ArrowDown" ? Math.min(activeIdx + 1, filtered.length - 1) : Math.max(activeIdx - 1, 0);
+    highlightDD();
+  }
+});
+function highlightDD() {
+  dropdown.querySelectorAll(".dropdown-item").forEach((el, i) => el.classList.toggle("active", i === activeIdx));
+}
+document.addEventListener("click", e => {
+  if (!e.target.closest(".search-container")) dropdown.classList.remove("show");
+  if (!e.target.closest("#compareAddInput") && !e.target.closest("#compareDropdown")) {
+    document.getElementById("compareDropdown").classList.remove("show");
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+    e.preventDefault();
+    searchInput.focus();
+  }
+});
+
+function clearTicker() {
+  selectedTicker = null;
+  searchInput.value = "";
+  document.getElementById("searchClear").classList.remove("show");
+  setDropdownVisible(false);
+  renderWatchlist();
+  jumpToScreener();
+}
+
+/* ---------------- View Switching ---------------- */
+function setActiveSidebar(id) {
+  document.querySelectorAll(".analysis-item").forEach(el => {
+    el.classList.toggle("active", parseInt(el.dataset.id, 10) === id);
+  });
+}
+
+function hideAllViews() {
+  document.getElementById("screenerView").style.display = "none";
+  document.getElementById("stockOverview").style.display = "none";
+  document.getElementById("results").style.display = "none";
+  document.getElementById("compareView").style.display = "none";
+  document.getElementById("chatView").style.display = "none";
+  document.getElementById("errorBox").style.display = "none";
+}
+
+function jumpToScreener() {
+  selectedAnalysis = 0;
+  setActiveSidebar(0);
+  hideAllViews();
+  document.getElementById("screenerView").style.display = "flex";
+  toggleSidebar(false);
+}
+
+function jumpToChat() {
+  selectedAnalysis = 11;
+  setActiveSidebar(11);
+  showChatView();
+  toggleSidebar(false);
+}
+
+function selectAnalysis(id, el) {
+  setActiveSidebar(id);
+  selectedAnalysis = id;
+  toggleSidebar(false);
+
+  if (id === 0) {
+    hideAllViews();
+    document.getElementById("screenerView").style.display = "flex";
+  } else if (id === 11) {
+    showChatView();
+  } else if (id === 12) {
+    openCashFlow();
+  } else if (id === 13) {
+    openBalanceSheet();
+  } else if (id === 14) {
+    openIncomeStatement();
+  } else if (id === 15) {
+    openQuant();
+  } else if (id === 16) {
+    openStatArb();
+  } else {
+    if (!selectedTicker) {
+      showError("Please search or click a stock from the Screener first to run this model.");
+      return;
+    }
+    hideAllViews();
+    document.getElementById("stockOverview").style.display = "block";
+    highlightQuickTab(id);
+    runAnalysis();
+  }
+}
+
+function showError(msg) {
+  const box = document.getElementById("errorBox");
+  box.textContent = msg;
+  box.style.display = "block";
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+function openCashFlow() {
+  if (!selectedTicker) return showError("Please select a stock first.");
+  window.location.href = "/cashflow/" + encodeURIComponent(selectedTicker);
+}
+function openBalanceSheet() {
+  if (!selectedTicker) return showError("Please select a stock first.");
+  window.location.href = "/balance_sheet/" + encodeURIComponent(selectedTicker);
+}
+function openIncomeStatement() {
+  if (!selectedTicker) return showError("Please select a stock first.");
+  window.location.href = "/income_statement/" + encodeURIComponent(selectedTicker);
+}
+function openQuant() {
+  if (!selectedTicker) return showError("Please select a stock first.");
+  window.location.href = "/quant/" + encodeURIComponent(selectedTicker);
+}
+function openStatArb() {
+  window.location.href = selectedTicker ? ("/stat_arb/" + encodeURIComponent(selectedTicker)) : "/stat_arb";
+}
+
+/* ---------------- Pick Ticker & Overview ---------------- */
+function injectPlotlyHTML(container, html) {
+  container.innerHTML = html;
+  container.querySelectorAll("script").forEach(old => {
+    const s = document.createElement("script");
+    if (old.src) s.src = old.src;
+    else s.textContent = old.textContent;
+    document.head.appendChild(s);
+  });
+}
 
 function pickTicker(o) {
   if (!o || !o.symbol) return;
-  console.log('[pickTicker] ticker=', o.symbol, 'name=', o.name);
   selectedTicker = o.symbol;
   searchInput.value = o.symbol;
+  document.getElementById("searchClear").classList.add("show");
   setDropdownVisible(false);
-  rememberLastTicker(selectedTicker);
-  loadChatHistory();   // restore this ticker's saved conversation
+  try { localStorage.setItem(LAST_TICKER_KEY, selectedTicker); } catch (e) {}
+  showLastTickerChip();
+  renderWatchlist();
   updateChatContext();
-  loadStockOverview(o.symbol);
-  document.getElementById("emptyState").style.display = "none";
+  loadChatHistory();
+
+  if (selectedAnalysis === 11) {
+    showChatView();
+    return;
+  }
+
+  hideAllViews();
+  loadStockOverview(o.symbol).then(() => {
+    if (selectedAnalysis >= 1 && selectedAnalysis <= 10) {
+      highlightQuickTab(selectedAnalysis);
+      runAnalysis();
+    }
+  });
+}
+
+function highlightQuickTab(id) {
+  document.querySelectorAll(".quick-tab").forEach(btn => {
+    btn.classList.toggle("active", parseInt(btn.dataset.id, 10) === id);
+  });
 }
 
 async function loadStockOverview(ticker) {
   document.getElementById("errorBox").style.display = "none";
-  document.getElementById("results").style.display = "none";
-  document.getElementById("stockOverview").style.display = "none";
-  document.getElementById("loadingText").textContent = "Loading stock data...";
+  document.getElementById("loadingText").textContent = "Loading " + ticker + "...";
   document.getElementById("loading").classList.add("show");
 
   try {
@@ -400,12 +738,50 @@ async function loadStockOverview(ticker) {
     const data = await resp.json();
     if (data.error) throw new Error(data.error);
     renderStockOverview(data);
-  } catch(err) {
-    document.getElementById("errorBox").textContent = err.message;
-    document.getElementById("errorBox").style.display = "block";
+  } catch (err) {
+    showError(err.message);
   } finally {
     document.getElementById("loading").classList.remove("show");
   }
+}
+
+function gradeClass(g) {
+  if (!g) return "grade-c";
+  if (g.startsWith("A")) return "grade-a";
+  if (g.startsWith("B")) return "grade-b";
+  if (g.startsWith("C")) return "grade-c";
+  return "grade-d";
+}
+
+function metricToneClass(m) {
+  const v = String(m.value || "");
+  if (v === "PASS" || v.includes("HIGH QUALITY") || v.includes("STAGE 2") || v.startsWith("YES") || v === "SOLVENT" || v === "SAFE DIVIDEND" || v === "HIGH CONVICTION BUY" || v === "BREAKOUT" || v === "INSTITUTIONAL ACCUMULATION") {
+    return " tone-good";
+  }
+  if (v === "FAIL" || v.includes("AT RISK") || v.startsWith("NO ") || v.startsWith("UNSAFE") || v === "NOT HIGH CONVICTION" || v === "NOT STAGE 2" || v === "Below quality bar") {
+    return " tone-bad";
+  }
+  if (m.label === "Day Change" || m.label === "Day Change %") {
+    if (v.startsWith("-")) return " tone-bad";
+    if (v !== "--" && v !== "₹0.00" && v !== "0.00%") return " tone-good";
+  }
+  return "";
+}
+
+function techToneClass(m) {
+  const num = parseFloat(String(m.value || "").replace(/[^0-9.\-]/g, ""));
+  if (!Number.isFinite(num)) return "";
+  if (m.label === "RSI (14)") {
+    if (num >= 70 || num <= 30) return " tone-bad";
+    if (num >= 50) return " tone-good";
+  }
+  if (m.label === "CMF (20)" || m.label === "60D Return" || m.label === "MACD (12,26,9)") {
+    return num > 0 ? " tone-good" : num < 0 ? " tone-bad" : "";
+  }
+  if (m.label === "RVOL (10D)") {
+    return num >= 1.5 ? " tone-good" : "";
+  }
+  return "";
 }
 
 function renderStockOverview(data) {
@@ -414,46 +790,152 @@ function renderStockOverview(data) {
   document.getElementById("overviewSector").textContent = data.sector || "N/A";
   document.getElementById("overviewIndustry").textContent = data.industry || "N/A";
 
+  const gradeEl = document.getElementById("overviewGrade");
+  if (data.composite && data.composite.grade && data.composite.grade !== "N/A") {
+    gradeEl.textContent = "Grade " + data.composite.grade + (data.composite.score !== null ? " (" + data.composite.score + "/100)" : "");
+    gradeEl.className = "grade-pill " + gradeClass(data.composite.grade);
+    gradeEl.style.display = "inline-block";
+  } else {
+    gradeEl.style.display = "none";
+  }
+
+  document.getElementById("overviewPrice").textContent =
+    data.price !== null && data.price !== undefined ? "₹" + Number(data.price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "--";
+
+  const chgEl = document.getElementById("overviewChg");
+  if (data.day_change_pct !== null && data.day_change_pct !== undefined) {
+    const c = Number(data.day_change_pct);
+    chgEl.textContent = (c >= 0 ? "+" : "") + c.toFixed(2) + "% 1D";
+    chgEl.className = "ph-chg " + (c >= 0 ? "pos" : "neg");
+    chgEl.style.display = "inline-block";
+  } else {
+    chgEl.style.display = "none";
+  }
+
+  const rangeWrap = document.getElementById("overviewRangeWrap");
+  if (data.price !== null && data.low_52w !== null && data.high_52w !== null && data.high_52w > data.low_52w) {
+    const pos = Math.max(0, Math.min(100, ((data.price - data.low_52w) / (data.high_52w - data.low_52w)) * 100));
+    document.getElementById("overview52Low").textContent = "52W L: ₹" + Number(data.low_52w).toLocaleString("en-IN");
+    document.getElementById("overview52High").textContent = "52W H: ₹" + Number(data.high_52w).toLocaleString("en-IN") + " (" + pos.toFixed(0) + "%)";
+    document.getElementById("overviewRangeFill").style.width = pos + "%";
+    document.getElementById("overviewRangeDot").style.left = pos + "%";
+    rangeWrap.style.display = "flex";
+  } else {
+    rangeWrap.style.display = "none";
+  }
+
+  const quickTabs = document.getElementById("overviewQuickTabs");
+  const modelItems = ANALYSES.filter(a => a.id >= 1 && a.id <= 10);
+  quickTabs.innerHTML = modelItems.map(a =>
+    '<button type="button" class="quick-tab' + (selectedAnalysis === a.id ? ' active' : '') + '" data-id="' + a.id + '" onclick="runModelFromOverview(' + a.id + ')">' +
+      escapeHtml(a.name) +
+    '</button>'
+  ).join("") + '<button type="button" class="quick-tab" onclick="jumpToChat()">Ask AI &rarr;</button>';
+
   const grid = document.getElementById("overviewMetrics");
   grid.innerHTML = data.metrics.map(m =>
-    '<div class="metric-card"><div class="label">'+m.label+'</div><div class="value">'+m.value+'</div></div>'
+    '<div class="metric-card' + metricToneClass(m) + '"><div class="label">' + escapeHtml(m.label) + '</div><div class="value">' + escapeHtml(m.value) + '</div></div>'
   ).join("");
 
+  const TECH_LABEL_TO_COL = {
+    "RSI (14)": "RSI_14",
+    "MACD (12,26,9)": "MACD_12_26_9",
+    "SMA 20": "SMA_20",
+    "SMA 50": "SMA_50",
+    "SMA 200": "SMA_200",
+    "ATR (14)": "ATR_14",
+    "Bollinger %B": "BBP_20_2.0_2.0",
+    "RVOL (10D)": "RVOL_10",
+    "CMF (20)": "CMF_20",
+    "60D Return": "RETURN_60D",
+    "20D Volatility": "HIST_VOL_20"
+  };
+
+  const techSec = document.getElementById("overviewTechSection");
+  const techGrid = document.getElementById("overviewTechMetrics");
+  const indSelect = document.getElementById("overviewIndSelect");
+  const indNames = Array.isArray(data.indicator_names) ? data.indicator_names : [];
+  if (Array.isArray(data.tech_metrics) && data.tech_metrics.length) {
+    techGrid.innerHTML = data.tech_metrics.map(m => {
+      const col = TECH_LABEL_TO_COL[m.label] || "";
+      const clickAttr = col ? ' style="cursor:pointer" onclick="loadOverviewIndicator(\'' + escapeAttr(col) + '\')"' : "";
+      return '<div class="metric-card' + techToneClass(m) + '"' + clickAttr + '><div class="label">' + escapeHtml(m.label) + '</div><div class="value">' + escapeHtml(m.value) + '</div></div>';
+    }).join("");
+    techSec.style.display = "block";
+  } else {
+    techGrid.innerHTML = "";
+    techSec.style.display = "none";
+  }
+
+  updateOverviewActionButtons();
   document.getElementById("stockOverview").style.display = "block";
-}
 
-searchInput.addEventListener("keydown", e => {
-  if (e.key === "Escape") { setDropdownVisible(false); return; }
-
-  if (e.key === "Enter") {
-    e.preventDefault();
-    if (!dropdown.classList.contains("show")) renderDropdown();
-    if (filtered.length) pickTicker(filtered[Math.max(activeIdx, 0)]);
-    return;
+  if (indNames.length) {
+    indSelect.innerHTML = indNames.map(n => '<option value="' + escapeAttr(n) + '">' + escapeHtml(n) + '</option>').join("");
+    const defInd = indNames.includes("RSI_14") ? "RSI_14" : indNames[0];
+    indSelect.value = defInd;
+    loadOverviewIndicator(defInd);
+  } else {
+    indSelect.innerHTML = "";
+    document.getElementById("overviewIndChart").style.display = "none";
   }
 
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    if (!dropdown.classList.contains("show")) renderDropdown();
-    if (!filtered.length) return;
-    if (e.key === "ArrowDown") activeIdx = Math.min(activeIdx + 1, filtered.length - 1);
-    else activeIdx = Math.max(activeIdx - 1, 0);
-    highlightDD();
+  const chartBox = document.getElementById("overviewChart");
+  if (data.chart) {
+    chartBox.style.display = "block";
+    injectPlotlyHTML(chartBox, data.chart);
+  } else {
+    chartBox.innerHTML = "";
+    chartBox.style.display = "none";
   }
-});
-
-function highlightDD() {
-  dropdown.querySelectorAll(".dropdown-item").forEach((el,i) => el.classList.toggle("active", i===activeIdx));
 }
 
-document.addEventListener("click", e => { if (!e.target.closest(".search-container")) dropdown.classList.remove("show"); });
+async function loadOverviewIndicator(col) {
+  if (!selectedTicker || !col) return;
+  const sel = document.getElementById("overviewIndSelect");
+  if (sel && sel.value !== col) sel.value = col;
+  const box = document.getElementById("overviewIndChart");
+  try {
+    const resp = await fetch("/api/indicator_series/" + encodeURIComponent(selectedTicker) + "?cols=" + encodeURIComponent(col));
+    const data = await resp.json();
+    if (!resp.ok || data.error) { box.style.display = "none"; return; }
+    const vals = (data.series && data.series[col]) || [];
+    if (!vals.some(v => v !== null && v !== undefined)) { box.style.display = "none"; return; }
+    box.style.display = "block";
+    Plotly.react("overviewIndChart", [{
+      type: "scatter",
+      mode: "lines",
+      name: col,
+      x: data.dates,
+      y: vals,
+      line: { color: "#00d2ff", width: 1.8 }
+    }], {
+      template: "plotly_dark",
+      paper_bgcolor: "#12121a",
+      plot_bgcolor: "#0e0e16",
+      font: { color: "#e0e0e0", family: "Segoe UI, system-ui, sans-serif" },
+      title: { text: selectedTicker + " — " + col + " (Full History)", font: { size: 13, color: "#00d2ff" } },
+      height: 270,
+      margin: { l: 55, r: 20, t: 40, b: 36 },
+      xaxis: { gridcolor: "#1a1a28" },
+      yaxis: { gridcolor: "#1a1a28", autorange: true, title: { text: col, font: { size: 11, color: "#888" } } },
+      showlegend: false
+    }, { displayModeBar: false, responsive: true });
+  } catch (e) {
+    box.style.display = "none";
+  }
+}
 
+function runModelFromOverview(id) {
+  selectedAnalysis = id;
+  setActiveSidebar(id);
+  highlightQuickTab(id);
+  runAnalysis();
+}
+
+/* ---------------- Run Single-Stock Analysis ---------------- */
 async function runAnalysis() {
-  console.log('[runAnalysis] start', {selectedAnalysis, selectedTicker});
-  if (!selectedAnalysis || !selectedTicker) {
-    console.warn('[runAnalysis] early return - missing selection');
-    return;
-  }
+  if (!selectedAnalysis || selectedAnalysis < 1 || selectedAnalysis > 10 || !selectedTicker) return;
   document.getElementById("results").style.display = "none";
   document.getElementById("errorBox").style.display = "none";
   document.getElementById("loadingText").textContent = "Running analysis...";
@@ -462,18 +944,14 @@ async function runAnalysis() {
   try {
     const resp = await fetch("/api/analyze", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ticker: selectedTicker, analysis_id: selectedAnalysis})
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticker: selectedTicker, analysis_id: selectedAnalysis })
     });
     const data = await resp.json();
     if (data.error) throw new Error(data.error);
-    console.log('[runAnalysis] success, rendering results');
     renderResults(data);
-  } catch(err) {
-    console.error('[runAnalysis] error:', err);
-    document.getElementById("errorBox").textContent = err.message;
-    document.getElementById("errorBox").style.display = "block";
-    document.getElementById("errorBox").scrollIntoView({behavior: 'smooth', block: 'center'});
+  } catch (err) {
+    showError(err.message);
   } finally {
     document.getElementById("loading").classList.remove("show");
   }
@@ -481,96 +959,602 @@ async function runAnalysis() {
 
 function renderResults(data) {
   document.getElementById("resultAnalysis").textContent = data.analysis;
-
-  const grid = document.getElementById("metricsGrid");
-  grid.innerHTML = data.metrics.map(m =>
-    '<div class="metric-card"><div class="label">'+m.label+'</div><div class="value">'+m.value+'</div></div>'
+  document.getElementById("metricsGrid").innerHTML = (data.metrics || []).map(m =>
+    '<div class="metric-card' + metricToneClass(m) + '"><div class="label">' + escapeHtml(m.label) + '</div><div class="value">' + escapeHtml(m.value) + '</div></div>'
   ).join("");
+  document.getElementById("summaryList").innerHTML = (data.summary || []).map(s => "<li>" + escapeHtml(s) + "</li>").join("");
 
-  const list = document.getElementById("summaryList");
-  list.innerHTML = (data.summary||[]).map(s => "<li>"+s+"</li>").join("");
+  document.getElementById("results").style.display = "block";
 
   const chartDiv = document.getElementById("resultsChart");
   if (data.chart) {
-    injectPlotlyHTML(chartDiv, data.chart);
     chartDiv.style.display = "block";
+    injectPlotlyHTML(chartDiv, data.chart);
   } else {
     chartDiv.innerHTML = "";
     chartDiv.style.display = "none";
   }
+  document.getElementById("results").scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
-  document.getElementById("results").style.display = "block";
+function askAiAboutAnalysis() {
+  if (!selectedTicker) return;
+  const label = document.getElementById("resultAnalysis").textContent || "this analysis";
+  jumpToChat();
+  document.getElementById("chatInput").value = "Explain the " + label + " results for " + selectedTicker + " — what are the key strengths and risks?";
+  sendChat();
+}
+
+/* ---------------- Market Pulse & Visual Screener ---------------- */
+async function loadMarketPulse() {
+  try {
+    const resp = await fetch("/api/market/pulse");
+    const data = await resp.json();
+    if (data.error) return;
+    pulseData = data;
+    renderMarketPulse(data);
+  } catch (e) { console.warn("pulse failed", e); }
+}
+
+function renderMarketPulse(data) {
+  const ov = data.overview || {};
+  if (data.as_of) {
+    const badge = document.getElementById("sidebarAsOf");
+    badge.textContent = "Data as of " + data.as_of;
+    badge.style.display = "inline-block";
+  }
+  const total = Math.max(1, ov.total_stocks || 500);
+  const advPct = ((ov.advances || 0) / total * 100).toFixed(1);
+  const decPct = ((ov.declines || 0) / total * 100).toFixed(1);
+
+  document.getElementById("pulseGrid").innerHTML =
+    '<div class="pulse-card">' +
+      '<div class="pulse-label">Market Breadth</div>' +
+      '<div class="pulse-val"><span class="pos">' + ov.advances + '</span> / <span class="neg">' + ov.declines + '</span></div>' +
+      '<div class="pulse-sub">Advancers vs Decliners (' + ov.total_stocks + ' stocks)</div>' +
+      '<div class="breadth-bar"><div class="breadth-adv" style="width:' + advPct + '%"></div><div class="breadth-dec" style="width:' + decPct + '%"></div></div>' +
+    '</div>' +
+    '<div class="pulse-card">' +
+      '<div class="pulse-label">Universe Median P/E</div>' +
+      '<div class="pulse-val">' + (ov.median_pe !== null ? ov.median_pe + "x" : "--") + '</div>' +
+      '<div class="pulse-sub">Positive-earnings Nifty 500 median</div>' +
+    '</div>' +
+    '<div class="pulse-card">' +
+      '<div class="pulse-label">Universe Median ROE</div>' +
+      '<div class="pulse-val">' + (ov.median_roe !== null ? ov.median_roe + "%" : "--") + '</div>' +
+      '<div class="pulse-sub">Return on equity cross-section</div>' +
+    '</div>' +
+    '<div class="pulse-card">' +
+      '<div class="pulse-label">Stage 2 Uptrends</div>' +
+      '<div class="pulse-val pos">' + ov.stage2_count + '</div>' +
+      '<div class="pulse-sub">' + ((ov.stage2_count / total) * 100).toFixed(0) + '% of Nifty 500 in Stage 2 bull</div>' +
+    '</div>' +
+    '<div class="pulse-card">' +
+      '<div class="pulse-label">Median RSI (14)</div>' +
+      '<div class="pulse-val">' + (ov.median_rsi !== null ? ov.median_rsi : "--") + '</div>' +
+      '<div class="pulse-sub">' + (data.as_of ? "As of " + data.as_of : "Latest session") + '</div>' +
+    '</div>';
+
+  // Leaders
+  document.getElementById("gainersList").innerHTML = renderLeaderRows(data.gainers || [], "chg");
+  document.getElementById("losersList").innerHTML = renderLeaderRows(data.losers || [], "chg");
+  document.getElementById("leadersList").innerHTML = renderLeaderRows(data.top_scored || [], "score");
+  document.getElementById("leadersGrid").style.display = "grid";
+
+  // Sectors dropdown & chips
+  const secSelect = document.getElementById("fSector");
+  const curSec = secSelect.value;
+  secSelect.innerHTML = '<option value="">All Sectors</option>' +
+    (data.sectors || []).map(s => '<option value="' + escapeAttr(s.sector) + '">' + escapeHtml(s.sector) + ' (' + s.count + ')</option>').join("");
+  if (curSec) secSelect.value = curSec;
+
+  document.getElementById("sectorStrip").innerHTML = (data.sectors || []).map(s => {
+    const chg = s.avg_change_pct;
+    const cls = chg > 0 ? "pos" : chg < 0 ? "neg" : "flat";
+    const chgTxt = chg !== null ? (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" : "--";
+    return '<div class="sector-chip" data-sector="' + escapeAttr(s.sector) + '" onclick="filterBySector(\'' + escapeAttr(s.sector) + '\')">' +
+      '<span class="sec-name">' + escapeHtml(s.sector) + '</span>' +
+      '<span class="' + cls + '" style="font-weight:700">' + chgTxt + '</span>' +
+      '<span class="sec-cnt">(' + s.count + ')</span>' +
+    '</div>';
+  }).join("");
+
+  // Presets
+  const presets = data.presets || [];
+  document.getElementById("presetStrip").innerHTML = presets.map(p =>
+    '<button type="button" class="preset-pill' + (p.id === activePreset ? ' active' : '') + '" data-preset="' + escapeAttr(p.id) + '" onclick="selectPreset(\'' + escapeAttr(p.id) + '\')">' +
+      '<span>' + escapeHtml(p.label) + '</span>' +
+      '<span class="p-cnt">' + p.count + '</span>' +
+    '</button>'
+  ).join("");
+  const curP = presets.find(p => p.id === activePreset);
+  document.getElementById("presetDesc").textContent = curP ? curP.description : "";
+}
+
+function renderLeaderRows(rows, mode) {
+  return rows.map(r => {
+    const chg = r.day_change_pct;
+    const chgCls = chg > 0 ? "pos" : chg < 0 ? "neg" : "flat";
+    const rightSub = mode === "score"
+      ? '<span class="grade-pill ' + gradeClass(r.composite_grade) + '">' + escapeHtml(r.composite_grade) + ' &bull; ' + (r.composite_score ?? "--") + '</span>'
+      : '<span class="leader-chg ' + chgCls + '">' + (chg !== null ? (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" : "--") + '</span>';
+    return '<div class="leader-row" onclick="openTickerSymbol(\'' + escapeAttr(r.ticker) + '\')">' +
+      '<div class="leader-left">' +
+        '<div class="leader-ticker">' + escapeHtml(r.ticker.replace(".NS", "")) + '</div>' +
+        '<div class="leader-name">' + escapeHtml(r.name) + '</div>' +
+      '</div>' +
+      '<div class="leader-right">' +
+        '<div class="leader-price">' + (r.price !== null ? "₹" + Number(r.price).toLocaleString("en-IN", { maximumFractionDigits: 2 }) : "--") + '</div>' +
+        rightSub +
+      '</div>' +
+    '</div>';
+  }).join("");
+}
+
+function filterBySector(sector) {
+  const sel = document.getElementById("fSector");
+  sel.value = (sel.value === sector) ? "" : sector;
+  document.querySelectorAll(".sector-chip").forEach(el => {
+    el.classList.toggle("active", el.dataset.sector === sel.value);
+  });
+  runVisualScreener();
+}
+
+function selectPreset(presetId) {
+  activePreset = presetId;
+  document.querySelectorAll(".preset-pill").forEach(el => {
+    el.classList.toggle("active", el.dataset.preset === presetId);
+  });
+  if (pulseData && pulseData.presets) {
+    const cur = pulseData.presets.find(p => p.id === presetId);
+    document.getElementById("presetDesc").textContent = cur ? cur.description : "";
+  }
+  runVisualScreener();
+}
+
+function resetScreenerFilters() {
+  activePreset = "all";
+  ["fQuery", "fPeMax", "fRoeMin", "fMcapMin", "fRsiMax", "fUpsideMin"].forEach(id => document.getElementById(id).value = "");
+  document.getElementById("fSector").value = "";
+  document.querySelectorAll(".sector-chip").forEach(el => el.classList.remove("active"));
+  selectPreset("all");
+}
+
+function debouncedScreen() {
+  clearTimeout(screenTimer);
+  screenTimer = setTimeout(runVisualScreener, 220);
+}
+
+function sortScreener(col) {
+  if (screenerSortBy === col) {
+    screenerSortDir = screenerSortDir === "desc" ? "asc" : "desc";
+  } else {
+    screenerSortBy = col;
+    screenerSortDir = (col === "ticker" || col === "sector" || col === "pe") ? "asc" : "desc";
+  }
+  runVisualScreener();
+}
+
+async function runVisualScreener() {
+  const params = new URLSearchParams({
+    preset: activePreset,
+    sort_by: screenerSortBy,
+    sort_dir: screenerSortDir,
+    limit: "500"
+  });
+  const fields = {
+    q: "fQuery", sector: "fSector", pe_max: "fPeMax",
+    roe_min: "fRoeMin", mcap_min: "fMcapMin", rsi_max: "fRsiMax", upside_min: "fUpsideMin"
+  };
+  for (const [k, elId] of Object.entries(fields)) {
+    const v = document.getElementById(elId).value.trim();
+    if (v) params.set(k, v);
+  }
+  try {
+    const resp = await fetch("/api/screener?" + params.toString());
+    const data = await resp.json();
+    if (data.error) return;
+    screenerRows = data.results || [];
+    document.getElementById("screenerCountText").textContent =
+      "Showing " + data.returned + " of " + data.total_matches + " matching stocks";
+    renderScreenerTable();
+  } catch (e) { console.warn("screener failed", e); }
+}
+
+function renderScreenerTable() {
+  const body = document.getElementById("visualTableBody");
+  if (!screenerRows.length) {
+    body.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:28px;color:var(--dim)">No stocks match the selected filters. Try relaxing one criterion.</td></tr>';
+    return;
+  }
+  body.innerHTML = screenerRows.map(r => {
+    const chg = r.day_change_pct;
+    const chgCls = chg > 0 ? "pos" : chg < 0 ? "neg" : "flat";
+    const up = r.upside_pct;
+    const upCls = up > 0 ? "pos" : up < 0 ? "neg" : "flat";
+    const inWl = watchlist.includes(r.ticker);
+    const inCmp = compareList.includes(r.ticker);
+    return '<tr onclick="openTickerSymbol(\'' + escapeAttr(r.ticker) + '\')">' +
+      '<td class="left"><span class="tbl-ticker">' + escapeHtml(r.ticker.replace(".NS", "")) + '</span><span class="tbl-name">' + escapeHtml(r.name) + '</span></td>' +
+      '<td class="left" style="color:var(--muted)">' + escapeHtml(r.sector) + '</td>' +
+      '<td>' + (r.price !== null ? "₹" + Number(r.price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "--") + '</td>' +
+      '<td class="' + chgCls + '">' + (chg !== null ? (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%" : "--") + '</td>' +
+      '<td>' + escapeHtml(r.market_cap_fmt || "--") + '</td>' +
+      '<td>' + (r.pe !== null ? r.pe.toFixed(1) + "x" : "--") + '</td>' +
+      '<td>' + (r.roe !== null ? r.roe.toFixed(1) + "%" : "--") + '</td>' +
+      '<td>' + (r.rsi !== null ? r.rsi.toFixed(1) : "--") + '</td>' +
+      '<td>' + (r.pos_52w !== null ? r.pos_52w.toFixed(0) + "%" : "--") + '</td>' +
+      '<td class="' + upCls + '">' + (up !== null ? (up >= 0 ? "+" : "") + up.toFixed(1) + "%" : "--") + '</td>' +
+      '<td><span class="grade-pill ' + gradeClass(r.composite_grade) + '">' + escapeHtml(r.composite_grade) + ' ' + (r.composite_score !== null ? r.composite_score.toFixed(0) : "") + '</span></td>' +
+      '<td onclick="event.stopPropagation()">' +
+        '<button type="button" class="row-act-btn' + (inWl ? ' on' : '') + '" title="Watchlist" onclick="toggleWatchlist(\'' + escapeAttr(r.ticker) + '\')">&#9733;</button>' +
+        '<button type="button" class="row-act-btn' + (inCmp ? ' on' : '') + '" title="Compare" onclick="toggleCompare(\'' + escapeAttr(r.ticker) + '\')">+</button>' +
+      '</td>' +
+    '</tr>';
+  }).join("");
+}
+
+function exportScreenerCSV() {
+  if (!screenerRows.length) return;
+  const cols = ["ticker", "name", "sector", "price", "day_change_pct", "market_cap_cr", "pe", "pb", "roe", "profit_margin", "earnings_growth", "revenue_growth", "dividend_yield", "rsi", "pos_52w", "upside_pct", "composite_score", "composite_grade"];
+  const lines = [cols.join(",")];
+  for (const r of screenerRows) {
+    lines.push(cols.map(c => '"' + String(r[c] ?? "").replace(/"/g, '""') + '"').join(","));
+  }
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "nifty500_screen_" + activePreset + ".csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ---------------- Compare View ---------------- */
+function openCompareView() {
+  hideAllViews();
+  document.getElementById("compareView").style.display = "flex";
+  renderCompareChips();
+  if (compareList.length >= 2) loadComparison();
+  else {
+    document.getElementById("compareRadarCard").style.display = "none";
+    document.getElementById("compareTableCard").style.display = "none";
+  }
+}
+
+function closeCompareView() {
+  if (selectedTicker) {
+    openTickerSymbol(selectedTicker);
+  } else {
+    jumpToScreener();
+  }
+}
+
+function clearCompare() {
+  compareList = [];
+  saveList(COMPARE_KEY, compareList);
+  renderCompareBadge();
+  openCompareView();
+}
+
+function renderCompareChips() {
+  const el = document.getElementById("compareChips");
+  if (!compareList.length) {
+    el.innerHTML = '<span class="sub">No stocks added yet. Search below or click + Compare on any stock.</span>';
+    return;
+  }
+  el.innerHTML = compareList.map(sym =>
+    '<span class="compare-chip">' + escapeHtml(sym) +
+      '<button type="button" onclick="removeCompareChip(\'' + escapeAttr(sym) + '\')">&times;</button>' +
+    '</span>'
+  ).join("");
+}
+
+function removeCompareChip(sym) {
+  compareList = compareList.filter(s => s !== sym);
+  saveList(COMPARE_KEY, compareList);
+  renderCompareBadge();
+  openCompareView();
+}
+
+const cmpInput = document.getElementById("compareAddInput");
+const cmpDropdown = document.getElementById("compareDropdown");
+cmpInput.addEventListener("input", () => {
+  const q = cmpInput.value.trim().toLowerCase();
+  if (!q) { cmpDropdown.classList.remove("show"); return; }
+  const matches = tickers
+    .map(o => ({ o, score: matchScore(o, q) }))
+    .filter(x => x.score >= 0)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, 15)
+    .map(x => x.o);
+  if (!matches.length) {
+    cmpDropdown.innerHTML = '<div class="no-results">No matches</div>';
+    cmpDropdown.classList.add("show");
+    return;
+  }
+  cmpDropdown.innerHTML = matches.map(o =>
+    '<div class="dropdown-item" onclick="addCompareFromDropdown(\'' + escapeAttr(o.symbol) + '\')">' +
+      '<span class="ticker">' + escapeHtml(o.symbol) + '</span>' +
+      '<span class="name">' + escapeHtml(o.name) + '</span>' +
+    '</div>'
+  ).join("");
+  cmpDropdown.classList.add("show");
+});
+
+function addCompareFromDropdown(sym) {
+  cmpInput.value = "";
+  cmpDropdown.classList.remove("show");
+  if (!compareList.includes(sym)) toggleCompare(sym);
+  openCompareView();
+}
+
+async function loadComparison() {
+  try {
+    const resp = await fetch("/api/compare?tickers=" + encodeURIComponent(compareList.join(",")));
+    const data = await resp.json();
+    if (data.error) return showError(data.error);
+    renderComparison(data.stocks || []);
+  } catch (e) { showError("Failed to compare stocks."); }
+}
+
+function renderComparison(stocks) {
+  if (stocks.length < 2) return;
+  document.getElementById("compareRadarCard").style.display = "block";
+  document.getElementById("compareTableCard").style.display = "block";
+
+  const cats = ["Value", "Quality", "Growth", "Momentum", "Volume"];
+  const palette = ["#00d2ff", "#7a5cff", "#38d399", "#ffd93d"];
+  const traces = stocks.map((s, idx) => {
+    const vals = cats.map(c => s.factors[c] ?? 0);
+    return {
+      type: "scatterpolar",
+      r: vals.concat([vals[0]]),
+      theta: cats.concat([cats[0]]),
+      fill: "toself",
+      fillcolor: idx === 0 ? "rgba(0,210,255,0.12)" : "rgba(122,92,255,0.10)",
+      line: { color: palette[idx % palette.length], width: 2 },
+      name: s.ticker.replace(".NS", "") + " (" + s.composite_grade + ")"
+    };
+  });
+  Plotly.newPlot("compareRadarChart", traces, {
+    template: "plotly_dark",
+    paper_bgcolor: "#12121a",
+    plot_bgcolor: "#0e0e16",
+    font: { color: "#e0e0e0" },
+    height: 360,
+    margin: { l: 40, r: 40, t: 24, b: 24 },
+    polar: {
+      bgcolor: "#0e0e16",
+      radialaxis: { range: [0, 100], gridcolor: "#1e1e2e" },
+      angularaxis: { gridcolor: "#1e1e2e" }
+    }
+  }, { responsive: true });
+
+  const sections = [
+    {
+      title: "Overview & Composite",
+      rows: [
+        { label: "Composite Score", key: "composite_score", top: true, best: "max", fmt: v => v + "/100" },
+        { label: "Price (₹)", key: "price", fmt: v => "₹" + Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 }) },
+        { label: "Day Change %", key: "day_change_pct", best: "max", fmt: v => (v >= 0 ? "+" : "") + v.toFixed(2) + "%" },
+        { label: "Market Cap", key: "market_cap_fmt", raw: true }
+      ]
+    },
+    {
+      title: "Valuation",
+      rows: [
+        { label: "Trailing P/E", key: "pe", best: "minPos", fmt: v => v.toFixed(2) + "x" },
+        { label: "Forward P/E", key: "forward_pe", best: "minPos", fmt: v => v.toFixed(2) + "x" },
+        { label: "Price / Book", key: "pb", best: "minPos", fmt: v => v.toFixed(2) + "x" },
+        { label: "EV / EBITDA", key: "ev_ebitda", best: "minPos", fmt: v => v.toFixed(2) + "x" }
+      ]
+    },
+    {
+      title: "Profitability & Growth",
+      rows: [
+        { label: "ROE %", key: "roe", best: "max", fmt: v => v.toFixed(1) + "%" },
+        { label: "ROA %", key: "roa", best: "max", fmt: v => v.toFixed(1) + "%" },
+        { label: "Net Profit Margin %", key: "profit_margin", best: "max", fmt: v => v.toFixed(1) + "%" },
+        { label: "Operating Margin %", key: "operating_margin", best: "max", fmt: v => v.toFixed(1) + "%" },
+        { label: "Revenue Growth %", key: "revenue_growth", best: "max", fmt: v => v.toFixed(1) + "%" },
+        { label: "Earnings Growth %", key: "earnings_growth", best: "max", fmt: v => v.toFixed(1) + "%" }
+      ]
+    },
+    {
+      title: "Balance Sheet & Yield",
+      rows: [
+        { label: "Debt / Equity", key: "debt_to_equity", best: "min", fmt: v => v.toFixed(2) + "x" },
+        { label: "Current Ratio", key: "current_ratio", best: "max", fmt: v => v.toFixed(2) + "x" },
+        { label: "Free Cash Flow", key: "fcf_fmt", raw: true },
+        { label: "Dividend Yield %", key: "dividend_yield", best: "max", fmt: v => v.toFixed(2) + "%" }
+      ]
+    },
+    {
+      title: "Momentum & Consensus",
+      rows: [
+        { label: "1-Year Return %", key: "ret_1y", best: "max", fmt: v => (v >= 0 ? "+" : "") + v.toFixed(1) + "%" },
+        { label: "60-Day Return %", key: "ret_60d", best: "max", fmt: v => (v >= 0 ? "+" : "") + v.toFixed(1) + "%" },
+        { label: "RSI (14)", key: "rsi", fmt: v => v.toFixed(1) },
+        { label: "52W Range Position", key: "pos_52w", fmt: v => v.toFixed(0) + "%" },
+        { label: "Analyst Target Upside", key: "upside_pct", best: "max", fmt: v => (v >= 0 ? "+" : "") + v.toFixed(1) + "%" },
+        { label: "Beta", key: "beta", fmt: v => v.toFixed(2) }
+      ]
+    }
+  ];
+
+  let html = "<thead><tr><th>Metric</th>" + stocks.map(s =>
+    '<th><a href="#" class="screener-ticker-link" data-ticker="' + escapeAttr(s.ticker) + '">' + escapeHtml(s.ticker.replace(".NS", "")) + '</a><br><span style="font-size:.68rem;color:var(--muted);font-weight:400">' + escapeHtml(s.sector) + '</span></th>'
+  ).join("") + "</tr></thead><tbody>";
+
+  for (const sec of sections) {
+    html += '<tr class="cmp-sec"><td colspan="' + (stocks.length + 1) + '">' + escapeHtml(sec.title) + '</td></tr>';
+    for (const row of sec.rows) {
+      const vals = stocks.map(s => row.top ? s[row.key] : s.metrics[row.key]);
+      let bestIdx = -1;
+      if (row.best) {
+        const nums = vals.map((v, i) => ({ v: typeof v === "number" ? v : NaN, i })).filter(x => Number.isFinite(x.v));
+        if (row.best === "max" && nums.length) bestIdx = nums.reduce((a, b) => b.v > a.v ? b : a).i;
+        if (row.best === "min" && nums.length) bestIdx = nums.reduce((a, b) => b.v < a.v ? b : a).i;
+        if (row.best === "minPos") {
+          const pos = nums.filter(x => x.v > 0);
+          if (pos.length) bestIdx = pos.reduce((a, b) => b.v < a.v ? b : a).i;
+        }
+      }
+      html += "<tr><td>" + escapeHtml(row.label) + "</td>" + vals.map((v, i) => {
+        const txt = (v === null || v === undefined || v === "") ? "--" : (row.raw ? escapeHtml(String(v)) : escapeHtml(row.fmt(v)));
+        return '<td class="' + (i === bestIdx ? "cmp-best" : "") + '">' + txt + '</td>';
+      }).join("") + "</tr>";
+    }
+  }
+  html += "</tbody>";
+  document.getElementById("compareTable").innerHTML = html;
+}
+
+/* ---------------- Ask AI Chat ---------------- */
+function showChatView() {
+  hideAllViews();
+  document.getElementById("chatView").style.display = "flex";
+  updateChatContext();
+  renderChatPrompts();
+  if (chatSessionLoaded !== chatSessionKey()) loadChatHistory();
+  const chatMessages = document.getElementById("chatMessages");
+  requestAnimationFrame(() => {
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    document.getElementById("chatInput").focus();
+  });
 }
 
 function updateChatContext() {
   const el = document.getElementById("chatContext");
   if (selectedTicker) {
     el.textContent = "Context: " + selectedTicker;
-    el.style.display = "inline-block";
   } else {
-    el.textContent = "No stock selected — ask me anything";
-    el.style.display = "inline-block";
+    el.textContent = "General Nifty 500 mode — ask to screen, analyze, or compare";
   }
+}
+
+function renderChatPrompts() {
+  const box = document.getElementById("chatPrompts");
+  const prompts = selectedTicker ? [
+    "Give me a bull vs bear thesis on " + selectedTicker,
+    "Check " + selectedTicker + " solvency and cash flows",
+    "Is " + selectedTicker + " cheap or expensive vs sector peers?",
+    "Summarize " + selectedTicker + " technical trend and RSI"
+  ] : [
+    "Screen IT stocks with ROE > 20% and P/E < 30",
+    "Find high-dividend stocks with positive free cash flow",
+    "Show Stage 2 uptrend stocks with RSI < 65",
+    "Top 10 Nifty 500 stocks by composite factor profile"
+  ];
+  box.innerHTML = prompts.map(p =>
+    '<button type="button" class="prompt-chip" onclick="usePromptChip(this.dataset.p)" data-p="' + escapeAttr(p) + '">' + escapeHtml(p) + '</button>'
+  ).join("");
+}
+
+function usePromptChip(promptText) {
+  document.getElementById("chatInput").value = promptText;
+  sendChat();
 }
 
 function renderChatMessages() {
   const container = document.getElementById("chatMessages");
+  if (!chatHistory.length) {
+    container.innerHTML = '<div style="color:var(--dim);font-size:.84rem;padding:12px 4px">Pick a starter prompt above or ask any question about Nifty 500 stocks, screening rules, or financial statements.</div>';
+    return;
+  }
   container.innerHTML = chatHistory.map(m => {
-    const hasHtml = m.content.includes('<div class="screener-table-wrap">');
-    const rendered = hasHtml ? m.content : renderMarkdown(m.content);
+    const hasScreener = m.content.includes('<div class="screener-table-wrap">');
+    let rendered = "";
+    if (hasScreener) {
+      const idx = m.content.indexOf('<div class="screener-table-wrap">');
+      const prose = m.content.slice(0, idx).trim();
+      const tbl = m.content.slice(idx);
+      rendered = (prose ? renderMarkdown(prose) : "") + tbl;
+    } else {
+      rendered = renderMarkdown(m.content);
+    }
     return '<div class="chat-msg ' + m.role + '">' +
-      '<div class="chat-role">' + (m.role === 'user' ? 'You' : 'AI') + '</div>' +
+      '<div class="chat-role">' + (m.role === "user" ? "You" : "AI Analyst") + '</div>' +
       '<div class="chat-text">' + rendered + '</div>' +
     '</div>';
   }).join("");
   container.scrollTop = container.scrollHeight;
 }
 
+// Event delegation for clickable ticker links inside AI screener tables & compare table
+document.addEventListener("click", e => {
+  const link = e.target.closest(".screener-ticker-link");
+  if (link && link.dataset.ticker) {
+    e.preventDefault();
+    selectedAnalysis = 0;
+    openTickerSymbol(link.dataset.ticker);
+  }
+});
+
+function formatInlineMd(escapedLine) {
+  return escapedLine
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+}
+
 function renderMarkdown(text) {
   const escaped = escapeHtml(text);
   const lines = escaped.split("\n");
   let html = "";
-  let inTable = false;
-  let isHeader = true;
+  let inTable = false, isHeader = true;
+  let inUl = false, inOl = false;
+
+  const closeLists = () => {
+    if (inUl) { html += "</ul>"; inUl = false; }
+    if (inOl) { html += "</ol>"; inOl = false; }
+  };
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (trimmed.match(/^\|.*\|$/)) {
-      if (trimmed.match(/^\|[\s\-|]+\|$/)) {
-        isHeader = false;
-        continue;
-      }
-      const cells = trimmed.split("|").slice(1, -1).map(c => c.trim());
-      if (!inTable) {
-        html += '<div class="chat-table-wrap"><table class="chat-table">';
-        inTable = true;
-      }
-      if (isHeader) {
-        html += "<thead><tr>" + cells.map(c => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>";
-      } else {
-        html += "<tr>" + cells.map(c => "<td>" + c + "</td>").join("") + "</tr>";
-      }
+      closeLists();
+      if (trimmed.match(/^\|[\s\-:|]+\|$/)) { isHeader = false; continue; }
+      const cells = trimmed.split("|").slice(1, -1).map(c => formatInlineMd(c.trim()));
+      if (!inTable) { html += '<div class="chat-table-wrap"><table class="chat-table">'; inTable = true; }
+      if (isHeader) html += "<thead><tr>" + cells.map(c => "<th>" + c + "</th>").join("") + "</tr></thead><tbody>";
+      else html += "<tr>" + cells.map(c => "<td>" + c + "</td>").join("") + "</tr>";
+      continue;
+    }
+    if (inTable) { html += "</tbody></table></div>"; inTable = false; isHeader = true; }
+
+    const hMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
+    if (hMatch) {
+      closeLists();
+      html += "<h4>" + formatInlineMd(hMatch[2]) + "</h4>";
+    } else if (trimmed.match(/^[-*]\s+/)) {
+      if (inOl) { html += "</ol>"; inOl = false; }
+      if (!inUl) { html += "<ul>"; inUl = true; }
+      html += "<li>" + formatInlineMd(trimmed.replace(/^[-*]\s+/, "")) + "</li>";
+    } else if (trimmed.match(/^\d+\.\s+/)) {
+      if (inUl) { html += "</ul>"; inUl = false; }
+      if (!inOl) { html += "<ol>"; inOl = true; }
+      html += "<li>" + formatInlineMd(trimmed.replace(/^\d+\.\s+/, "")) + "</li>";
+    } else if (trimmed) {
+      closeLists();
+      html += "<p>" + formatInlineMd(trimmed) + "</p>";
     } else {
-      if (inTable) {
-        html += "</tbody></table></div>";
-        inTable = false;
-        isHeader = true;
-      }
-      if (trimmed) {
-        html += "<p>" + trimmed + "</p>";
-      } else {
-        html += "<br>";
-      }
+      closeLists();
     }
   }
+  closeLists();
   if (inTable) html += "</tbody></table></div>";
   return html;
 }
 
 function escapeHtml(text) {
   const div = document.createElement("div");
-  div.textContent = text;
+  div.textContent = text == null ? "" : String(text);
   return div.innerHTML;
+}
+function escapeAttr(text) {
+  return escapeHtml(text).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 async function sendChat() {
@@ -579,8 +1563,7 @@ async function sendChat() {
   if (!msg) return;
 
   input.value = "";
-  chatHistory.push({role: "user", content: msg});
-  saveChatHistory();
+  chatHistory.push({ role: "user", content: msg });
   renderChatMessages();
 
   document.getElementById("chatSend").disabled = true;
@@ -592,33 +1575,43 @@ async function sendChat() {
   try {
     const resp = await fetch("/api/chat", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        query: msg,
         ticker: selectedTicker || null,
-        analysis_id: selectedAnalysis === 11 ? null : selectedAnalysis,
-        messages: chatHistory
+        analysis_id: (selectedAnalysis >= 1 && selectedAnalysis <= 10) ? selectedAnalysis : null,
+        session_id: chatSessionKey()
       }),
       signal: controller.signal
     });
     clearTimeout(timeoutId);
     const data = await resp.json();
     if (data.error) throw new Error(data.error);
-    chatHistory.push({role: "assistant", content: data.reply});
-    saveChatHistory();
+    if (Array.isArray(data.history)) {
+      chatHistory = data.history;
+      chatSessionLoaded = chatSessionKey();
+    } else {
+      chatHistory.push({ role: "assistant", content: data.reply });
+    }
     renderChatMessages();
-  } catch(err) {
+  } catch (err) {
     clearTimeout(timeoutId);
     const errMsg = err.name === "AbortError"
       ? "Request timed out. The LLM took too long to respond."
       : "Error: " + err.message;
-    chatHistory.push({role: "assistant", content: errMsg});
-    saveChatHistory();
+    chatHistory.push({ role: "assistant", content: errMsg });
     renderChatMessages();
   } finally {
     document.getElementById("chatSend").disabled = false;
     document.getElementById("chatSend").textContent = "Send";
   }
 }
+
+// Initial boot
+renderWatchlist();
+renderCompareBadge();
+loadMarketPulse();
+runVisualScreener();
 </script>
 </body>
 </html>

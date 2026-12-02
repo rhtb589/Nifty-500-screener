@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Statistical Arbitrage Lab</title>
+<link rel="stylesheet" href="/static/quant.css">
+<link rel="stylesheet" href="/static/stat_arb.css">
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+
+<header class="q-header">
+  <div class="q-header-left">
+    <button class="q-back" type="button" onclick="goBack()">&larr; Back</button>
+    <div class="q-id">
+      <div class="q-title-row">
+        <h1>Statistical Arbitrage Lab</h1>
+        <span class="q-badge q-badge-live"><span class="q-dot"></span>Pairs Trading</span>
+      </div>
+      <p class="q-sub">Pick two Nifty 500 stocks (or auto-scan a sector) &bull; cointegration &rarr; hedge
+        ratio &rarr; z-score signals &rarr; out-of-sample backtest</p>
+    </div>
+  </div>
+  <div class="q-controls">
+    <button class="q-btn" type="button" onclick="window.print()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+      Print / PDF
+    </button>
+  </div>
+</header>
+
+<main class="q-main">
+
+  <!-- ------------- controls ------------- -->
+  <section class="q-card lab-controls">
+    <div class="lab-modes" role="tablist">
+      <button type="button" class="lab-mode active" id="modePairBtn" onclick="setMode('pair')" role="tab">
+        Pick a pair
+      </button>
+      <button type="button" class="lab-mode" id="modeScanBtn" onclick="setMode('scan')" role="tab">
+        Auto-scan sector
+      </button>
+    </div>
+
+    <div class="lab-picker-row">
+      <div class="lab-field">
+        <label id="labALabel">Leg A &mdash; first stock</label>
+        <div class="lab-picker" id="pickerA">
+          <input type="text" placeholder="Search Nifty 500 (e.g. TCS, Reliance)&hellip;" autocomplete="off">
+          <div class="lab-picker-list"></div>
+        </div>
+      </div>
+
+      <button type="button" class="lab-swap" id="swapBtn" onclick="swapLegs()" title="Swap legs">&#8646;</button>
+
+      <div class="lab-field" id="labBField">
+        <label id="labBLabel">Leg B &mdash; hedging stock</label>
+        <div class="lab-picker" id="pickerB">
+          <input type="text" placeholder="Search Nifty 500 (e.g. INFY)&hellip;" autocomplete="off">
+          <div class="lab-picker-list"></div>
+        </div>
+      </div>
+
+      <div class="lab-field lab-params">
+        <label>Strategy parameters</label>
+        <div class="lab-param-row">
+          <label class="lab-param">Entry &plusmn;<input type="number" id="saEntry" min="0.5" max="6" step="0.25" value="2">&sigma;</label>
+          <label class="lab-param">Exit &plusmn;<input type="number" id="saExit" min="0" max="6" step="0.25" value="0.5">&sigma;</label>
+          <label class="lab-param">Stop &plusmn;<input type="number" id="saStop" min="2" max="10" step="0.5" value="4">&sigma;</label>
+          <label class="lab-param">Cost<input type="number" id="saCost" min="0" max="200" step="5" value="10">bps</label>
+          <label class="lab-param">Horizon<input type="number" id="saHorizon" min="1" max="25" step="1" value="10">d</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="lab-actions">
+      <button type="button" class="q-btn q-btn-primary" id="runBtn" onclick="runStatArb()">Analyze pair</button>
+      <span class="lab-hint" id="labHint">Select both legs, then analyze &mdash; the last 30% of history is
+        always held out of sample.</span>
+    </div>
+
+    <div class="q-sa-status" id="saStatus" style="display:none"></div>
+  </section>
+
+  <!-- ------------- results ------------- -->
+  <div id="saBody" style="display:none">
+
+    <div class="q-block-head">
+      <h2>Backtest Results <span class="q-note" id="saWindowNote"></span></h2>
+      <span class="q-note" id="saGenerated"></span>
+    </div>
+    <div class="q-kpi-grid" id="saKpis"></div>
+
+    <div class="q-sa-rules">
+      <h4>Trading signals</h4>
+      <table>
+        <thead>
+          <tr><th>Spread z-score</th><th>Signal</th><th>Action</th></tr>
+        </thead>
+        <tbody id="saRulesBody"></tbody>
+      </table>
+      <p class="q-sa-formula">
+        log(P<sub>A</sub>) = &alpha; + &beta;&middot;log(P<sub>B</sub>) + &epsilon;
+        &nbsp;&bull;&nbsp;
+        S<sub>t</sub> = log(P<sub>A,t</sub>) &minus; &alpha; &minus; &beta;&middot;log(P<sub>B,t</sub>)
+        &nbsp;&bull;&nbsp;
+        Z<sub>t</sub> = (S<sub>t</sub> &minus; &mu;<sub>S</sub>) / &sigma;<sub>S</sub>
+      </p>
+    </div>
+
+    <section class="q-card q-sub-card">
+      <div class="q-card-head">
+        <div>
+          <h3 id="saEquityTitle">Portfolio Equity &amp; Drawdown</h3>
+          <p id="saEquitySub">Growth of &#8377;1 after costs across the backtested pairs</p>
+        </div>
+        <span class="q-tag" id="saEquityTag"></span>
+      </div>
+      <div class="q-chart" id="saEquityChart"></div>
+      <div class="q-chart q-chart-short" id="saDrawdownChart"></div>
+    </section>
+
+    <section class="q-card q-sub-card">
+      <div class="q-card-head">
+        <div>
+          <h3 id="saZTitle">Spread Z-Score</h3>
+          <p>Entry / exit / stop bands with the trades taken out of sample</p>
+        </div>
+        <span class="q-tag" id="saZTag"></span>
+      </div>
+      <div class="q-chart q-chart-tall" id="saZChart"></div>
+    </section>
+
+    <section class="q-card q-sub-card" id="saForecastCard" style="display:none">
+      <div class="q-card-head">
+        <div>
+          <h3 id="saForecastTitle">Spread Forecast &mdash; AR(1)</h3>
+          <p>Mean-reversion path of the spread z-score from the latest bar</p>
+        </div>
+        <span class="q-tag" id="saForecastTag"></span>
+      </div>
+
+      <div class="lab-stats" id="saForecastStats"></div>
+
+      <div class="q-chart q-chart-tall" id="saForecastChart"></div>
+
+      <div class="q-table-wrap">
+        <table class="q-table">
+          <thead>
+            <tr>
+              <th scope="col" class="q-th-label">Trading day ahead</th>
+              <th scope="col">Forecast z</th>
+              <th scope="col">Zone</th>
+            </tr>
+          </thead>
+          <tbody id="saForecastBody"></tbody>
+        </table>
+      </div>
+      <div class="q-table-foot">
+        <span>* AR(1) fitted on formation-period z-scores; the recursion is anchored at the
+          latest bar with the formation hedge ratio and spread moments held fixed.</span>
+      </div>
+    </section>
+
+    <section class="q-card q-sub-card">
+      <div class="q-table-head">
+        <div>
+          <h3 id="saPairsTitle">Candidate Pairs</h3>
+          <p id="saPairsSub">Formation-period correlation &amp; Engle-Granger cointegration</p>
+        </div>
+      </div>
+      <div class="q-table-wrap">
+        <table class="q-table q-table-wide">
+          <thead>
+            <tr>
+              <th scope="col" class="q-th-label">#</th>
+              <th scope="col" class="q-th-label">Pair</th>
+              <th scope="col">Corr</th>
+              <th scope="col">Coint p</th>
+              <th scope="col">&beta;</th>
+              <th scope="col">Last z</th>
+              <th scope="col">Signal</th>
+              <th scope="col">Net return</th>
+              <th scope="col">Sharpe</th>
+              <th scope="col">Max DD</th>
+              <th scope="col">Trades</th>
+            </tr>
+          </thead>
+          <tbody id="saPairsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="q-card q-sub-card">
+      <div class="q-table-head">
+        <div>
+          <h3 id="saTradesTitle">Trade Log</h3>
+          <p>Every round trip on the hold-out sample</p>
+        </div>
+      </div>
+      <div class="q-table-wrap">
+        <table class="q-table q-table-wide">
+          <thead>
+            <tr>
+              <th scope="col" class="q-th-label">#</th>
+              <th scope="col" class="q-th-label">Side</th>
+              <th scope="col">Entered</th>
+              <th scope="col">Exited</th>
+              <th scope="col">Days</th>
+              <th scope="col">Return</th>
+              <th scope="col">Exit reason</th>
+            </tr>
+          </thead>
+          <tbody id="saTradesBody"></tbody>
+        </table>
+      </div>
+      <div class="q-table-foot">
+        <span>* Costs are charged on position changes at the configured bps; slippage and borrow
+          availability are not modelled.</span>
+      </div>
+    </section>
+
+    <section class="q-card q-sub-card q-insights">
+      <h3>Stat-Arb Insights</h3>
+      <ul id="saSummary"></ul>
+    </section>
+
+  </div>
+</main>
+
+<script>
+const PREFILL_A = {{ (ticker or "") | tojson }};
+const qs0 = new URLSearchParams(location.search);
+const PREFILL_B = qs0.get("b") || "";
+const PREFILL_MODE = qs0.get("mode") === "scan" ? "scan" : "pair";
+
+let TICKERS = [];
+let mode = PREFILL_MODE;
+let lastResult = null;
+
+const nf = (v, dp) => (v === null || v === undefined || Number.isNaN(v)
+  ? "—"
+  : Number(v).toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp }));
+const pct = (v, dp = 1) => (v === null || v === undefined || Number.isNaN(v) ? "—" : nf(v, dp) + "%");
+const spct = (v, dp = 1) => (v === null || v === undefined || Number.isNaN(v)
+  ? "—"
+  : (v >= 0 ? "+" : "") + nf(v, dp) + "%");
+const has = arr => Array.isArray(arr) && arr.some(v => v !== null && v !== undefined && !Number.isNaN(v));
+const esc = s => String(s == null ? "" : s)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function goBack() {
+  const ref = document.referrer;
+  if (ref && ref.indexOf(location.origin) === 0) history.back();
+  else location.href = "/";
+}
+
+/* ---------------- searchable pickers ---------------- */
+
+function makePicker(wrapId) {
+  const wrap = document.getElementById(wrapId);
+  const input = wrap.querySelector("input");
+  const list = wrap.querySelector(".lab-picker-list");
+  wrap.dataset.ticker = "";
+
+  function renderList(filter) {
+    const q = (filter || "").toLowerCase().trim();
+    const matches = TICKERS.filter(t =>
+      !q || t.symbol.toLowerCase().includes(q) || t.name.toLowerCase().includes(q)
+    ).slice(0, 40);
+    list.innerHTML = matches.length
+      ? matches.map(t =>
+          '<div class="lab-picker-opt" data-sym="' + esc(t.symbol) + '">' +
+          "<span>" + esc(t.name) + "</span><b>" + esc(t.symbol) + "</b></div>").join("")
+      : '<div class="lab-picker-empty">No matching stock</div>';
+  }
+
+  input.addEventListener("focus", () => { renderList(input.value); list.classList.add("open"); });
+  input.addEventListener("input", () => { wrap.dataset.ticker = ""; renderList(input.value); list.classList.add("open"); });
+  list.addEventListener("mousedown", e => {
+    const opt = e.target.closest(".lab-picker-opt");
+    if (!opt) return;
+    pickerSet(wrapId, opt.dataset.sym);
+    list.classList.remove("open");
+  });
+  document.addEventListener("click", e => {
+    if (!wrap.contains(e.target)) list.classList.remove("open");
+  });
+}
+
+function pickerSet(wrapId, symbol) {
+  const wrap = document.getElementById(wrapId);
+  const input = wrap.querySelector("input");
+  const t = TICKERS.find(x => x.symbol === symbol);
+  wrap.dataset.ticker = t ? t.symbol : (symbol || "");
+  input.value = t ? t.name + " (" + t.symbol + ")" : (symbol || "");
+}
+
+function pickerGet(wrapId) {
+  return document.getElementById(wrapId).dataset.ticker || "";
+}
+
+function swapLegs() {
+  const a = pickerGet("pickerA"), b = pickerGet("pickerB");
+  pickerSet("pickerA", b);
+  pickerSet("pickerB", a);
+}
+
+/* ---------------- modes ---------------- */
+
+function setMode(next) {
+  mode = next;
+  const pair = mode === "pair";
+  document.getElementById("modePairBtn").classList.toggle("active", pair);
+  document.getElementById("modeScanBtn").classList.toggle("active", !pair);
+  document.getElementById("labBField").style.display = pair ? "" : "none";
+  document.getElementById("swapBtn").style.display = pair ? "" : "none";
+  document.getElementById("runBtn").textContent = pair ? "Analyze pair" : "Run scan";
+  document.getElementById("labALabel").innerHTML = pair
+    ? "Leg A &mdash; first stock"
+    : "Scan around &mdash; anchor stock (its sector is screened)";
+  document.getElementById("labHint").textContent = pair
+    ? "Select both legs, then analyze — the last 30% of history is always held out of sample."
+    : "The anchor stock's sector is screened for cointegrated pairs (Nifty 500 fallback).";
+}
+
+/* ---------------- run & render ---------------- */
+
+function saStatus(html, isError) {
+  const el = document.getElementById("saStatus");
+  el.innerHTML = html;
+  el.classList.toggle("error", !!isError);
+  el.style.display = "block";
+}
+
+function paramQS() {
+  return new URLSearchParams({
+    entry_z: document.getElementById("saEntry").value,
+    exit_z: document.getElementById("saExit").value,
+    stop_z: document.getElementById("saStop").value,
+    cost_bps: document.getElementById("saCost").value,
+    horizon: document.getElementById("saHorizon").value
+  });
+}
+
+async function runStatArb() {
+  const a = pickerGet("pickerA");
+  if (!a) { saStatus("Pick Leg A first (search above and choose a stock).", true); return; }
+  const b = pickerGet("pickerB");
+  if (mode === "pair" && !b) { saStatus("Pick Leg B as well — pairs trading needs two stocks.", true); return; }
+  if (mode === "pair" && a === b) { saStatus("Pick two different stocks for the pair.", true); return; }
+
+  const btn = document.getElementById("runBtn");
+  btn.disabled = true;
+  saStatus(mode === "pair"
+    ? "Backtesting <b>" + esc(a) + " / " + esc(b) + "</b> &mdash; fitting the hedge ratio on the formation window&hellip;"
+    : "Scanning &mdash; testing <b>" + esc(a) + "</b>'s sector for cointegration&hellip;");
+
+  const qs = paramQS();
+  const url = mode === "pair"
+    ? "/api/stat_arb/pair?" + new URLSearchParams({ stock_a: a, stock_b: b, ...Object.fromEntries(qs) })
+    : "/api/stat_arb/scan?" + new URLSearchParams({ ticker: a, ...Object.fromEntries(qs) });
+  try {
+    const resp = await fetch(url);
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error || ("HTTP " + resp.status));
+    renderStatArb(data);
+    lastResult = data;
+    const u = data.universe || {};
+    if (data.mode === "pair") {
+      const p0 = (data.pairs || [{}])[0];
+      const cointNote = p0.cointegrated
+        ? "p = " + nf(p0.pvalue, 3) + " &mdash; <b>passes</b> the cointegration threshold."
+        : "p = " + nf(p0.pvalue, 3) + " &mdash; <b>fails</b> the cointegration threshold; the hedge may be spurious.";
+      saStatus("Backtest complete for <b>" + esc(a) + " / " + esc(b) + "</b> &mdash; " + cointNote +
+        " Formed on " + (u.formation_range || []).join(" → ") + ", tested on " + (u.test_range || []).join(" → ") + ".");
+    } else {
+      saStatus("Scan complete &mdash; <b>" + u.pairs_backtested + "</b> pairs backtested out of sample " +
+        "(entry ±" + nf(data.params.entry_z, 2) + "σ, exit ±" + nf(data.params.exit_z, 2) +
+        "σ, stop ±" + nf(data.params.stop_z, 2) + "σ).");
+    }
+    // Deep-linkable state.
+    const state = new URLSearchParams({ mode: mode, entry_z: qs.get("entry_z"), exit_z: qs.get("exit_z"),
+      stop_z: qs.get("stop_z"), cost_bps: qs.get("cost_bps") });
+    if (mode === "pair") state.set("b", b);
+    history.replaceState(null, "", "/stat_arb/" + encodeURIComponent(a) + "?" + state);
+  } catch (err) {
+    document.getElementById("saBody").style.display = "none";
+    saStatus("Run failed: " + esc(err.message), true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function kpiCard(label, value, note, tone) {
+  return '<div class="q-kpi-card">' +
+    '<div class="q-kpi-label">' + label + "</div>" +
+    '<div class="q-kpi-value">' + value + "</div>" +
+    '<div class="q-kpi-foot"><span class="q-tone ' + (tone || "flat") + '">' + (note || "—") + "</span></div>" +
+  "</div>";
+}
+
+function signalChip(pos, label) {
+  const tone = pos === 1 ? "good" : pos === -1 ? "bad" : "flat";
+  const text = pos === 1 ? "Long" : pos === -1 ? "Short" : (label || "Flat");
+  return '<span class="q-chip ' + tone + '">' + text + "</span>";
+}
+
+function renderSaRules(params) {
+  const rows = [
+    ["-" + nf(params.entry_z, 2) + "σ", "Long spread", "Buy A and short B in hedge-ratio proportion"],
+    ["inside ±" + nf(params.exit_z, 2) + "σ", "Exit", "Close both legs"],
+    ["+" + nf(params.entry_z, 2) + "σ", "Short spread", "Short A and buy B in hedge-ratio proportion"],
+    ["beyond ±" + nf(params.stop_z, 2) + "σ", "Stop", "Close the position"],
+    ["otherwise", "Hold", "Keep the existing position"]
+  ];
+  document.getElementById("saRulesBody").innerHTML = rows.map(r =>
+    "<tr><td>" + r[0] + "</td><td><b>" + r[1] + "</b></td><td>" + r[2] + "</td></tr>"
+  ).join("");
+}
+
+function renderSaKpis(sa) {
+  const u = sa.universe || {};
+  const pf = sa.portfolio || {};
+  const bp = sa.best_pair || {};
+  const log = sa.trade_log || [];
+  const wins = log.filter(t => t.return > 0).length;
+  const signalTone = bp.signal === "Long spread" ? "good" : bp.signal === "Short spread" ? "warn" : "flat";
+
+  document.getElementById("saKpis").innerHTML = [
+    kpiCard(sa.mode === "pair" ? "Pairs Backtested" : "Pairs Backtested",
+      u.pairs_backtested != null ? u.pairs_backtested : "—",
+      (u.candidates_found != null ? u.candidates_found : "—") + " cointegrated candidates"),
+    kpiCard("Return (test)", spct(pf.total_return != null ? pf.total_return * 100 : null),
+      sa.mode === "pair" ? "the pair, net of costs" : "equal weight, net of costs",
+      pf.total_return > 0 ? "good" : "bad"),
+    kpiCard("Sharpe", nf(pf.sharpe, 2), "rf = 0%, test period",
+      pf.sharpe > 1 ? "good" : pf.sharpe > 0.5 ? "flat" : "bad"),
+    kpiCard("Max Drawdown", pct(pf.max_drawdown != null ? pf.max_drawdown * 100 : null),
+      "equity curve", pf.max_drawdown > -0.1 ? "good" : "bad"),
+    kpiCard("Trades", log.length,
+      log.length ? wins + " / " + log.length + " profitable" : "no entries in the test window"),
+    kpiCard("Live Signal", bp.signal || "—",
+      "z = " + nf(bp.last_z, 2), signalTone)
+  ].join("");
+}
+
+function renderSaCharts(sa) {
+  const eq = sa.portfolio_chart || {};
+  if (has(eq.dates) && has(eq.equity)) {
+    const eqLayout = baseLayout(260);
+    eqLayout.yaxis.title = { text: "Growth of ₹1", font: { color: "#555", size: 11 } };
+    eqLayout.showlegend = false;
+    Plotly.react("saEquityChart", [{
+      type: "scatter", mode: "lines", name: "Equity",
+      x: eq.dates, y: eq.equity,
+      line: { color: "#00d2ff", width: 2 },
+      fill: "tozeroy", fillcolor: "rgba(0,210,255,0.08)"
+    }], eqLayout, { displayModeBar: false, responsive: true });
+  } else {
+    chartEmpty("saEquityChart", "No equity curve available.");
+  }
+
+  if (has(eq.dates) && has(eq.drawdown)) {
+    const ddLayout = baseLayout(180);
+    ddLayout.showlegend = false;
+    ddLayout.yaxis.title = { text: "Drawdown %", font: { color: "#555", size: 11 } };
+    Plotly.react("saDrawdownChart", [{
+      type: "scatter", mode: "lines", name: "Drawdown",
+      x: eq.dates, y: eq.drawdown,
+      line: { color: "#ff6b6b", width: 1.4 },
+      fill: "tozeroy", fillcolor: "rgba(255,107,107,0.18)"
+    }], ddLayout, { displayModeBar: false, responsive: true });
+  } else {
+    chartEmpty("saDrawdownChart", "No drawdown series available.");
+  }
+
+  const bp = sa.best_pair || {};
+  const p = sa.params || {};
+  if (!has(bp.dates) || !has(bp.z)) {
+    chartEmpty("saZChart", "No spread history for the pair.");
+    return;
+  }
+
+  const longX = [], longY = [], shortX = [], shortY = [], exitX = [], exitY = [];
+  (sa.trade_log || []).forEach(t => {
+    if (t.side === "Long spread") { longX.push(t.entry_date); longY.push(t.entry_z); }
+    else { shortX.push(t.entry_date); shortY.push(t.entry_z); }
+    exitX.push(t.exit_date); exitY.push(t.exit_z);
+  });
+
+  const zLayout = baseLayout(360);
+  zLayout.showlegend = true;
+  zLayout.legend = { orientation: "h", y: 1.14, x: 0, xanchor: "left", font: { size: 11, color: "#aaa" } };
+  zLayout.yaxis.title = { text: "Spread z-score", font: { color: "#555", size: 11 } };
+  const line = (y, color, dash, width) => ({
+    type: "line", xref: "paper", x0: 0, x1: 1, y0: y, y1: y,
+    line: { color: color, width: width || 1, dash: dash }
+  });
+  zLayout.shapes = [
+    line(p.entry_z, "#ff6b6b", "dash"), line(-p.entry_z, "#ff6b6b", "dash"),
+    line(p.exit_z, "#6bcb77", "dash"), line(-p.exit_z, "#6bcb77", "dash"),
+    line(p.stop_z, "#ffd93d", "dot"), line(-p.stop_z, "#ffd93d", "dot"),
+    line(0, "#555555", "solid", 0.6)
+  ];
+
+  Plotly.react("saZChart", [
+    {
+      type: "scatter", mode: "lines", name: "Z-score",
+      x: bp.dates, y: bp.z,
+      line: { color: "#e0e0e0", width: 1.8 }
+    },
+    {
+      type: "scatter", mode: "markers", name: "Enter long",
+      x: longX, y: longY,
+      marker: { color: "#6bcb77", size: 10, symbol: "triangle-up" },
+      hovertemplate: "%{x}: z=%{y:.2f}<extra>Enter long</extra>"
+    },
+    {
+      type: "scatter", mode: "markers", name: "Enter short",
+      x: shortX, y: shortY,
+      marker: { color: "#ff6b6b", size: 10, symbol: "triangle-down" },
+      hovertemplate: "%{x}: z=%{y:.2f}<extra>Enter short</extra>"
+    },
+    {
+      type: "scatter", mode: "markers", name: "Exit / stop",
+      x: exitX, y: exitY,
+      marker: { color: "#ffd93d", size: 9, symbol: "x-thin", line: { color: "#ffd93d", width: 2 } },
+      hovertemplate: "%{x}: z=%{y:.2f}<extra>Exit / stop</extra>"
+    }
+  ], zLayout, { displayModeBar: false, responsive: true });
+}
+
+function renderSaPairs(sa) {
+  const isPair = sa.mode === "pair";
+  document.getElementById("saPairsTitle").textContent = isPair ? "Selected Pair" : "Candidate Pairs";
+  document.getElementById("saPairsSub").textContent = isPair
+    ? "Hedge ratio fitted on the formation window; backtested strictly out of sample"
+    : "Formation-period correlation & Engle-Granger cointegration, ranked by p-value";
+
+  document.getElementById("saPairsBody").innerHTML = (sa.pairs || []).map(p =>
+    '<tr class="q-row' + (p.is_best ? " q-row-best" : "") + '">' +
+      '<td class="q-value">' + p.rank + "</td>" +
+      '<td class="q-label">' + esc(p.stock_a) + " / " + esc(p.stock_b) + "</td>" +
+      '<td class="q-value">' + nf(p.correlation, 2) + "</td>" +
+      '<td class="q-value">' + (p.pvalue == null ? "—" : nf(p.pvalue, 3)) +
+        (p.cointegrated === false ? ' <span class="q-chip warn">weak</span>' : "") + "</td>" +
+      '<td class="q-value">' + nf(p.beta, 2) + "</td>" +
+      '<td class="q-value">' + nf(p.last_z, 2) + "</td>" +
+      "<td>" + signalChip(p.signal_pos, p.signal) + "</td>" +
+      '<td class="q-value">' + spct(p.total_return == null ? null : p.total_return * 100) + "</td>" +
+      '<td class="q-value">' + nf(p.sharpe, 2) + "</td>" +
+      '<td class="q-value">' + pct(p.max_drawdown == null ? null : p.max_drawdown * 100) + "</td>" +
+      '<td class="q-value">' + (p.trades == null ? "—" : p.trades) +
+        (p.win_rate != null ? ' <span class="q-note-inline">' + Math.round(p.win_rate * 100) + "% win</span>" : "") +
+      "</td>" +
+    "</tr>"
+  ).join("") || '<tr><td colspan="11" class="q-no-rows">No pairs were backtested.</td></tr>';
+}
+
+function renderSaTrades(sa) {
+  const log = sa.trade_log || [];
+  const bp = sa.best_pair || {};
+  document.getElementById("saTradesTitle").textContent =
+    "Trade Log — " + (bp.stock_a || "") + " / " + (bp.stock_b || "");
+  document.getElementById("saTradesBody").innerHTML = log.map((t, i) =>
+    '<tr class="q-row">' +
+      '<td class="q-value">' + (i + 1) + "</td>" +
+      '<td class="q-label">' + esc(t.side) + "</td>" +
+      '<td class="q-value">' + t.entry_date + " @ " + nf(t.entry_z, 2) + "</td>" +
+      '<td class="q-value">' + t.exit_date + " @ " + nf(t.exit_z, 2) + "</td>" +
+      '<td class="q-value">' + t.days + "</td>" +
+      '<td class="q-value">' + spct(t.return * 100) + "</td>" +
+      '<td class="q-note-cell">' + esc(t.reason || "") + "</td>" +
+    "</tr>"
+  ).join("") || '<tr><td colspan="7" class="q-no-rows">No round trips were triggered in the test window.</td></tr>';
+}
+
+function renderSaForecast(sa) {
+  const card = document.getElementById("saForecastCard");
+  const f = sa.forecast;
+  if (!f || !has(f.history_z)) { card.style.display = "none"; return; }
+  card.style.display = "block";
+
+  document.getElementById("saForecastTitle").textContent =
+    "Spread Forecast — " + (f.a || "") + " / " + (f.b || "") + " (AR(1))";
+  document.getElementById("saForecastTag").textContent =
+    "z now " + nf(f.current_z, 2) + " • " + f.horizon + "-day horizon";
+
+  const hlText = f.half_life != null ? nf(f.half_life, 1) + " d" : "n/a";
+  document.getElementById("saForecastStats").innerHTML = [
+    ["Latest bar", f.current_date || "—", ""],
+    ["Current z", nf(f.current_z, 2),
+      Math.abs(f.current_z) >= (sa.params || {}).entry_z ? "beyond entry" : "inside bands"],
+    ["AR(1) φ", nf(f.ar1_phi, 3),
+      f.stationary ? "mean-reverting" : "not stationary"],
+    ["Half-life", hlText,
+      f.half_life != null ? "spread decays to half" : "φ ∉ (0,1) — no half-life"],
+    ["Horizon z", nf(f.path && f.path.length ? f.path[f.path.length - 1] : null, 2),
+      f.expected_signal || ""]
+  ].map(s =>
+    '<div class="lab-stat"><div class="k">' + s[0] + '</div>' +
+    '<div class="v">' + s[1] + "</div>" +
+    '<div class="n">' + esc(s[2]) + "</div></div>"
+  ).join("");
+
+  // Chart: numeric x so the forecast can extend past the last trading date.
+  const hz = f.history_z;
+  const hx = hz.map((_, i) => i);
+  const anchor = hz.length - 1;
+  const fx = [anchor].concat(hz.map((_, i) => anchor + i + 1));
+  const fy = [f.current_z].concat(f.path || []);
+
+  const flLayout = baseLayout(360);
+  flLayout.showlegend = true;
+  flLayout.legend = { orientation: "h", y: 1.14, x: 0, xanchor: "left", font: { size: 11, color: "#aaa" } };
+  flLayout.yaxis.title = { text: "Spread z-score", font: { color: "#555", size: 11 } };
+  const ticks = [0, Math.floor(anchor / 2), anchor];
+  flLayout.xaxis.tickvals = ticks;
+  flLayout.xaxis.ticktext = ticks.map(i => (f.history_dates || [])[i] || "");
+  const hline = (y, color, dash, width) => ({
+    type: "line", xref: "paper", x0: 0, x1: 1, y0: y, y1: y,
+    line: { color: color, width: width || 1, dash: dash }
+  });
+  const p = sa.params || {};
+  flLayout.shapes = [
+    hline(p.entry_z, "#ff6b6b", "dash"), hline(-p.entry_z, "#ff6b6b", "dash"),
+    hline(p.exit_z, "#6bcb77", "dash"), hline(-p.exit_z, "#6bcb77", "dash"),
+    hline(0, "#555555", "solid", 0.6)
+  ];
+
+  Plotly.react("saForecastChart", [
+    {
+      type: "scatter", mode: "lines", name: "Historical z (formation)",
+      x: hx, y: hz,
+      line: { color: "#e0e0e0", width: 1.6 }
+    },
+    {
+      type: "scatter", mode: "lines+markers", name: "AR(1) forecast",
+      x: fx, y: fy,
+      line: { color: "#7a5cff", width: 2, dash: "dash" },
+      marker: { size: 5, color: "#7a5cff" },
+      hovertemplate: "T+%{customdata}: z=%{y:.2f}<extra>Forecast</extra>",
+      customdata: fx.map(i => Math.max(i - anchor, 0))
+    }
+  ], flLayout, { displayModeBar: false, responsive: true });
+
+  document.getElementById("saForecastBody").innerHTML = (f.rows || []).map(r => {
+    const tone = r.zone === "entry zone" ? "warn" : r.zone === "flat zone" ? "good" : "flat";
+    return '<tr class="q-row">' +
+      '<td class="q-label">' + r.day + "</td>" +
+      '<td class="q-value">' + nf(r.z, 3) + "</td>" +
+      '<td><span class="q-chip ' + tone + '">' + esc(r.zone) + "</span></td>" +
+    "</tr>";
+  }).join("");
+}
+
+function renderStatArb(sa) {
+  const u = sa.universe || {};
+  const p = sa.params || {};
+  document.getElementById("saEntry").value = p.entry_z;
+  document.getElementById("saExit").value = p.exit_z;
+  document.getElementById("saStop").value = p.stop_z;
+  document.getElementById("saCost").value = p.cost_bps;
+  document.getElementById("saHorizon").value = p.horizon != null ? p.horizon : 10;
+
+  const isPair = sa.mode === "pair";
+  document.getElementById("saWindowNote").textContent =
+    "formation " + (u.formation_range || []).join(" → ") + " • test " + (u.test_range || []).join(" → ");
+  document.getElementById("saGenerated").textContent = "Generated " + (sa.generated_at || "");
+  document.getElementById("saEquityTitle").textContent = isPair
+    ? "Pair Equity & Drawdown" : "Portfolio Equity & Drawdown";
+  document.getElementById("saEquitySub").textContent = isPair
+    ? "Growth of ₹1 on the hedged spread, net of costs"
+    : "Growth of ₹1 after costs across the backtested pairs";
+  document.getElementById("saEquityTag").textContent =
+    (u.pairs_backtested || 0) + " pairs • " + (p.cost_bps != null ? p.cost_bps : "—") + " bps";
+  const bp = sa.best_pair || {};
+  document.getElementById("saZTitle").textContent = "Spread Z-Score — " + (bp.stock_a || "") + " / " + (bp.stock_b || "");
+  document.getElementById("saZTag").textContent = "β = " + nf(bp.beta, 2) + " • z now " + nf(bp.last_z, 2);
+
+  renderSaRules(p);
+  renderSaKpis(sa);
+  renderSaCharts(sa);
+  renderSaForecast(sa);
+  renderSaPairs(sa);
+  renderSaTrades(sa);
+  document.getElementById("saSummary").innerHTML = (sa.summary || []).map(s => "<li>" + s + "</li>").join("");
+  document.getElementById("saBody").style.display = "block";
+}
+
+/* ---------------- boot ---------------- */
+
+function baseLayout(height) {
+  return {
+    margin: { l: 48, r: 16, t: 14, b: 34 },
+    height: height,
+    paper_bgcolor: "rgba(0,0,0,0)",
+    plot_bgcolor: "rgba(0,0,0,0)",
+    font: { color: "#aaa", size: 11 },
+    hovermode: "x unified",
+    xaxis: { gridcolor: "rgba(255,255,255,0.05)", zerolinecolor: "rgba(255,255,255,0.1)" },
+    yaxis: { gridcolor: "rgba(255,255,255,0.05)", zerolinecolor: "rgba(255,255,255,0.1)" }
+  };
+}
+
+function chartEmpty(id, message) {
+  document.getElementById(id).innerHTML =
+    '<div class="q-chart-empty">' + message + "</div>";
+}
+
+async function boot() {
+  try {
+    const resp = await fetch("/api/tickers");
+    TICKERS = await resp.json();
+  } catch (err) {
+    saStatus("Could not load the Nifty 500 ticker list: " + esc(err.message), true);
+    return;
+  }
+  makePicker("pickerA");
+  makePicker("pickerB");
+  setMode(PREFILL_MODE);
+
+  // Restore parameters from the URL, then prefill legs.
+  ["entry_z:saEntry", "exit_z:saExit", "stop_z:saStop", "cost_bps:saCost",
+   "horizon:saHorizon"].forEach(pair => {
+    const [key, id] = pair.split(":");
+    const val = qs0.get(key);
+    if (val !== null && val !== "") document.getElementById(id).value = val;
+  });
+  if (PREFILL_A) pickerSet("pickerA", PREFILL_A);
+  if (PREFILL_B) pickerSet("pickerB", PREFILL_B);
+
+  // Deep link with both legs → reproduce the analysis immediately.
+  if (PREFILL_MODE === "pair" && PREFILL_A && PREFILL_B && PREFILL_A !== PREFILL_B) {
+    runStatArb();
+  }
+}
+
+boot();
+</script>
+</body>
+</html>

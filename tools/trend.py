@@ -1,9 +1,13 @@
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
+import plotly.io as pio
+from plotly.subplots import make_subplots
 from langchain_core.tools import tool
 from .base import (
     get_row, safe_float, fig_to_html, metric_row, make_result, append_as_of,
-    get_stock_snapshot, check_row, verdict_from_checks,
+    get_stock_snapshot, _read_stock_history, resolve_ticker, check_row, verdict_from_checks,
+    to_date_list, to_num_list,
 )
 
 
@@ -66,18 +70,61 @@ def trend_analysis(ticker: str) -> dict:
         metric_row("Trend Regime", verdict),
     ]
 
-    labels = ["Close", "EMA 20", "SMA 50", "SMA 200"]
-    vals = [close, ema20, sma50, sma200]
-    colors = ["#ffd93d", "#00d2ff", "#6bcb77", "#7a5cff"]
-    fig = go.Figure()
-    fig.add_trace(go.Bar(
-        x=labels, y=[v if np.isfinite(v) else None for v in vals],
-        marker_color=colors,
-        text=[f"\u20B9{v:,.2f}" if np.isfinite(v) else "N/A" for v in vals],
-        textposition="outside",
-    ))
-    fig.update_layout(title=f"{ticker} — Price vs Own Moving Averages",
-                      yaxis_title="Price (\u20B9)")
+    key = resolve_ticker(ticker)
+    hist = _read_stock_history(key)
+    if hist is not None and len(hist) >= 2 and "Close" in hist.columns:
+        dates = to_date_list(hist.index)
+        fig = make_subplots(
+            rows=2, cols=1, shared_xaxes=True,
+            row_heights=[0.7, 0.3], vertical_spacing=0.08,
+            subplot_titles=(f"{key} — Close & Moving Averages", "20-Bar Linear Regression Slope"),
+        )
+        for col_name, label, color, width in [
+            ("Close", "Close", "#e4e6ef", 1.8),
+            ("EMA_20", "EMA 20", "#00d2ff", 1.3),
+            ("SMA_50", "SMA 50", "#6bcb77", 1.4),
+            ("SMA_200", "SMA 200", "#ffd93d", 1.4),
+        ]:
+            if col_name in hist.columns:
+                vals = to_num_list(hist[col_name])
+                if any(v is not None for v in vals):
+                    fig.add_trace(go.Scatter(
+                        x=dates, y=vals, mode="lines", name=label,
+                        line=dict(color=color, width=width),
+                    ), row=1, col=1)
+        if "SLOPE_20" in hist.columns:
+            sl = to_num_list(hist["SLOPE_20"])
+            if any(v is not None for v in sl):
+                sl_colors = ["#6bcb77" if (v is not None and v >= 0) else "#ff6b6b" for v in sl]
+                fig.add_trace(go.Bar(
+                    x=dates, y=sl, name="Slope (20)", marker_color=sl_colors, opacity=0.8,
+                ), row=2, col=1)
+                fig.add_hline(y=0, line_color="#555", line_width=0.8, row=2, col=1)
+        fig.update_layout(
+            template="plotly_dark", paper_bgcolor="#12121a", plot_bgcolor="#0e0e16",
+            font=dict(color="#e0e0e0", family="Segoe UI, system-ui, sans-serif"),
+            height=460, margin=dict(l=50, r=20, t=44, b=30),
+            legend=dict(orientation="h", yanchor="bottom", y=1.03, xanchor="right", x=1),
+        )
+        fig.update_xaxes(gridcolor="#1a1a28")
+        fig.update_yaxes(gridcolor="#1a1a28", autorange=True)
+        fig.update_yaxes(title_text="Price (\u20B9)", row=1, col=1)
+        fig.update_yaxes(title_text="Slope", row=2, col=1)
+        chart_html = pio.to_html(fig, full_html=False, include_plotlyjs=False)
+    else:
+        labels = ["Close", "EMA 20", "SMA 50", "SMA 200"]
+        vals = [close, ema20, sma50, sma200]
+        colors = ["#ffd93d", "#00d2ff", "#6bcb77", "#7a5cff"]
+        fig = go.Figure()
+        fig.add_trace(go.Bar(
+            x=labels, y=[v if np.isfinite(v) else None for v in vals],
+            marker_color=colors,
+            text=[f"\u20B9{v:,.2f}" if np.isfinite(v) else "N/A" for v in vals],
+            textposition="outside",
+        ))
+        fig.update_layout(title=f"{ticker} — Price vs Own Moving Averages",
+                          yaxis_title="Price (\u20B9)")
+        chart_html = fig_to_html(fig)
 
     summary = [f"Verdict: {verdict}"]
     if verdict == "STAGE 2 UPTREND":
@@ -109,4 +156,4 @@ def trend_analysis(ticker: str) -> dict:
     if np.isfinite(dist_200):
         summary.append(f"Price is {dist_200:+.1f}% vs its 200-day average.")
 
-    return make_result(metrics, fig_to_html(fig), append_as_of(summary, row, fields=[]))
+    return make_result(metrics, chart_html, append_as_of(summary, row, fields=[]))

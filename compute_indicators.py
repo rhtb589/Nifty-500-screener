@@ -23,6 +23,38 @@ def compute_moving_averages(df):
     low = df["Low"]
     volume = df["Volume"]
 
+    # Ehlers Fisher transform (on HL2)
+    hl2 = (high + low) / 2.0
+    length = 13
+    # 2. Extrema of HL2 (not high/low)
+    h_hl2 = hl2.rolling(length).max()
+    l_hl2 = hl2.rolling(length).min()
+    
+    denom = h_hl2 - l_hl2
+    denom = denom.apply(lambda v: 0.001 if v < 0.001 else v)
+    
+    pos = ((hl2 - l_hl2) / denom) - 0.5
+    
+    # 3. Recursive calculation
+    n = len(df)
+    v = 0.0
+    fisher = [np.nan] * (length - 1) + [0.0]
+    
+    for i in range(length, n):
+        # Smoothing step
+        v = 0.66 * pos.iloc[i] + 0.67 * v
+        if v > 0.99:
+            v = 0.999
+        elif v < -0.99:
+            v = -0.999
+            
+        # Fisher transform step
+        fish_val = 0.5 * (np.log((1.0 + v) / (1.0 - v)) + fisher[i - 1])
+        fisher.append(fish_val)
+        
+    df['fisher'] = fisher
+    df['fisher_trigger'] = df['fisher'].shift(1)
+
     # SMA
     for length in [20, 50, 100, 200]:
         df[f"SMA_{length}"] = ta.sma(close, length=length)
@@ -50,20 +82,12 @@ def compute_moving_averages(df):
     # KAMA
     df["KAMA_10"] = ta.kama(close, length=10, fast=2, slow=30)
 
-    # ZLMA
-    for length in [20, 50]:
-        df[f"ZLMA_{length}"] = ta.zlma(close, length=length)
-
+    
     # VWMA
     for length in [20, 50]:
         df[f"VWMA_{length}"] = ta.vwma(close, volume, length=length)
 
-    # McGinley Dynamic
-    df["MCGD_14"] = ta.mcgd(close, length=14)
-
-    # ALMA
-    df["ALMA_10"] = ta.alma(close, length=10, sigma=6, distribution_offset=0.85)
-
+    
     # Midpoint
     for length in [2, 14]:
         df[f"MIDPOINT_{length}"] = ta.midpoint(close, length=length)
@@ -112,45 +136,18 @@ def compute_momentum(df):
     # CCI
     df["CCI_20"] = ta.cci(high, low, close, length=20, c=0.015)
 
-    # Awesome Oscillator
-    df["AO_5_34"] = ta.ao(high, low, fast=5, slow=34)
-
-    # Ultimate Oscillator
-    df["UO_7_14_28"] = ta.uo(high, low, close, fast=7, medium=14, slow=28)
-
-    # Fisher Transform
-    fisher = ta.fisher(high, low, length=9, signal=1)
-    if fisher is not None:
-        df = pd.concat([df, fisher], axis=1)
+    
+    # # Fisher Transform
+    # fisher = ta.fisher(high, low, length=13, signal=1)
+    # if fisher is not None:
+    #     df = pd.concat([df, fisher], axis=1)
 
     # TRIX
     trix = ta.trix(close, length=18, signal=9)
     if trix is not None:
         df = pd.concat([df, trix], axis=1)
 
-    # Coppock Curve
-    df["COPPOCK_10_14_11"] = ta.coppock(close, length=10, fast=14, slow=11)
-
-    # Elder Ray Index
-    eri = ta.eri(high, low, close, length=13)
-    if eri is not None:
-        df = pd.concat([df, eri], axis=1)
-
-    # Relative Vigor Index
-    rvgi = ta.rvgi(high, low, close, volume, length=14, swma_length=4)
-    if rvgi is not None:
-        df = pd.concat([df, rvgi], axis=1)
-
-    # Squeeze
-    squeeze = ta.squeeze(high, low, close, bb_length=20, bb_std=2, kc_length=20, kc_scalar=1.5)
-    if squeeze is not None:
-        df = pd.concat([df, squeeze], axis=1)
-
-    # Squeeze Pro
-    squeeze_pro = ta.squeeze_pro(high, low, close, bb_length=20, bb_std=2, kc_length=20)
-    if squeeze_pro is not None:
-        df = pd.concat([df, squeeze_pro], axis=1)
-
+    
     return df
 
 
@@ -184,14 +181,9 @@ def compute_volatility(df):
     # Ulcer Index
     df["UI_14"] = ta.ui(close, length=14)
 
-    # Historical Volatility (using log return rolling std)
+    # Historical Volatility (rolling std of log returns, annualised)
     log_ret = np.log(close / close.shift(1))
     df["HIST_VOL_20"] = log_ret.rolling(window=20).std() * np.sqrt(252)
-
-    # Acceleration Bands
-    accbands = ta.accbands(high, low, close, length=20, c=4)
-    if accbands is not None:
-        df = pd.concat([df, accbands], axis=1)
 
     return df
 
@@ -212,14 +204,8 @@ def compute_volume(df):
     # Chaikin Money Flow
     df["CMF_20"] = ta.cmf(high, low, close, volume, length=20)
 
-    # Accumulation/Distribution
-    df["AD"] = ta.ad(high, low, close, volume)
-
     # A/D Oscillator
     df["ADOSC_3_10"] = ta.adosc(high, low, close, volume, fast=3, slow=10)
-
-    # Ease of Movement
-    df["EFI_13"] = ta.efi(close, volume, length=13)
 
     # VWAP (daily reset approximation)
     df["VWAP"] = ta.vwap(high, low, close, volume)
@@ -311,7 +297,13 @@ def compute_returns(df):
 
 
 def compute_qoq_growth(df):
-    """Compute Quarter-on-Quarter growth metrics from price data."""
+    """Compute Quarter-on-Quarter growth metrics from price data.
+
+    Each metric is built as a rolling series over the whole frame so every
+    bar carries its own as-of-quarter value (history is preserved), rather
+    than the latest value being broadcast into all rows. The value written
+    on the final row is identical to the previous scalar computation.
+    """
     close = df["Close"]
     volume = df["Volume"]
     high = df["High"]
@@ -319,31 +311,23 @@ def compute_qoq_growth(df):
 
     quarter_days = 63  # ~1 quarter of trading days
 
-    if len(close) >= quarter_days * 2:
-        # QoQ Price Return
-        df["QOQ_RETURN"] = (close.iloc[-1] / close.iloc[-quarter_days - 1]) - 1
+    # QoQ Price Return: close vs the close one quarter earlier.
+    df["QOQ_RETURN"] = close / close.shift(quarter_days) - 1
 
-        # QoQ Volume Growth
-        recent_vol = volume.iloc[-quarter_days:].mean()
-        prev_vol = volume.iloc[-quarter_days * 2:-quarter_days].mean()
-        df["QOQ_VOLUME_GROWTH"] = (recent_vol / prev_vol - 1) if prev_vol > 0 else np.nan
+    # QoQ Volume Growth: mean volume of the last quarter vs the one before.
+    vol_mean = volume.rolling(quarter_days).mean()
+    df["QOQ_VOLUME_GROWTH"] = vol_mean / vol_mean.shift(quarter_days) - 1
 
-        # QoQ Volatility Change
-        recent_ret = close.iloc[-quarter_days:].pct_change().dropna()
-        prev_ret = close.iloc[-quarter_days * 2:-quarter_days].pct_change().dropna()
-        recent_vol_val = recent_ret.std() * np.sqrt(252)
-        prev_vol_val = prev_ret.std() * np.sqrt(252)
-        df["QOQ_VOLATILITY"] = (recent_vol_val / prev_vol_val - 1) if prev_vol_val > 0 else np.nan
+    # QoQ Volatility Change: annualised stdev of daily returns, this quarter
+    # vs the previous one. The old code sliced `pct_change().dropna()` over
+    # 63 closes (62 returns), so the window is 62 to stay equivalent.
+    ret = close.pct_change()
+    vol_ann = ret.rolling(quarter_days - 1).std() * np.sqrt(252)
+    df["QOQ_VOLATILITY"] = vol_ann / vol_ann.shift(quarter_days) - 1
 
-        # QoQ High-Low Range Change
-        recent_range = (high.iloc[-quarter_days:] - low.iloc[-quarter_days:]).mean()
-        prev_range = (high.iloc[-quarter_days * 2:-quarter_days] - low.iloc[-quarter_days * 2:-quarter_days]).mean()
-        df["QOQ_HL_RANGE"] = (recent_range / prev_range - 1) if prev_range > 0 else np.nan
-    else:
-        df["QOQ_RETURN"] = np.nan
-        df["QOQ_VOLUME_GROWTH"] = np.nan
-        df["QOQ_VOLATILITY"] = np.nan
-        df["QOQ_HL_RANGE"] = np.nan
+    # QoQ High-Low Range Change: average daily range, this quarter vs last.
+    hl_range = (high - low).rolling(quarter_days).mean()
+    df["QOQ_HL_RANGE"] = hl_range / hl_range.shift(quarter_days) - 1
 
     return df
 

@@ -35,6 +35,8 @@ def reset_caches():
     _shortname_map = None
     _enriched_universe = None
     _history_cache.clear()
+    _overview_hist_cache.clear()
+    _full_hist_cache.clear()
     _reset_financial_caches()
 
 
@@ -203,10 +205,7 @@ TECH_SNAPSHOT_COLS = [
     "TEMA_20", "TEMA_50",
     "HMA_20", "HMA_50",
     "KAMA_10",
-    "ZLMA_20", "ZLMA_50",
     "VWMA_20", "VWMA_50",
-    "MCGD_14",
-    "ALMA_10",
     "MIDPOINT_2", "MIDPOINT_14",
     "MIDPRICE_14",
     # Momentum Oscillators
@@ -218,13 +217,8 @@ TECH_SNAPSHOT_COLS = [
     "ROC_10", "ROC_20",
     "MOM_10",
     "CCI_20",
-    "AO_5_34",
-    "UO_7_14_28",
-    "FISHERT_9_1", "FISHERTs_9_1",
+    "fisher", "fisher_trigger",
     "TRIX_18_9", "TRIXs_18_9",
-    "COPPOCK_10_14_11",
-    "BULLP_13", "BEARP_13",
-    "RVGI_14_4", "RVGIs_14_4",
     # Volatility & Bands
     "ATR_14", "TR",
     "BBL_20_2.0_2.0", "BBM_20_2.0_2.0", "BBU_20_2.0_2.0", "BBB_20_2.0_2.0", "BBP_20_2.0_2.0",
@@ -232,9 +226,8 @@ TECH_SNAPSHOT_COLS = [
     "DCL_20_20", "DCM_20_20", "DCU_20_20",
     "UI_14",
     "HIST_VOL_20",
-    "ACCBL_20", "ACCBM_20", "ACCBU_20",
     # Volume Indicators
-    "OBV", "MFI_14", "CMF_20", "AD", "ADOSC_3_10", "EFI_13",
+    "OBV", "MFI_14", "CMF_20", "ADOSC_3_10",
     "VWAP", "PVT", "NVI", "PVO_12_26_9", "PVOh_12_26_9", "PVOs_12_26_9", "RVOL_10",
     # Statistical
     "ZSCORE_20", "STDEV_20", "VARIANCE_20", "MEDIAN_20", "QUANTILE_20",
@@ -243,30 +236,34 @@ TECH_SNAPSHOT_COLS = [
     # Returns
     "RETURN_1D", "RETURN_5D", "RETURN_20D", "RETURN_60D", "RETURN_120D", "RETURN_252D",
     "LOG_RETURN", "QOQ_RETURN", "QOQ_VOLUME_GROWTH", "QOQ_VOLATILITY", "QOQ_HL_RANGE",
-    # Squeeze
-    "SQZ_20_2_20_1.5", "SQZ_ON", "SQZ_OFF", "SQZ_NO",
-    "SQZPRO_20_2_20_2.0_1.5_1.0", "SQZPRO_ON_WIDE", "SQZPRO_ON_NORMAL", "SQZPRO_ON_NARROW", "SQZPRO_OFF", "SQZPRO_NO",
-    # Channels
+    # Channels (duplicated above for backwards compatibility)
     "KCLe_20_2", "KCBe_20_2", "KCUe_20_2",
     "DCL_20_20", "DCM_20_20", "DCU_20_20",
-    # Acceleration Bands
-    "ACCBL_20", "ACCBM_20", "ACCBU_20",
-    # Volume/Flow
+    # Volume/Flow (duplicated above for backwards compatibility)
     "RVOL_10", "CMF_20", "MFI_14", "VWAP",
-    # Returns
-    "RETURN_1D", "RETURN_5D", "RETURN_20D", "RETURN_60D", "RETURN_120D", "RETURN_252D",
-    "LOG_RETURN", "QOQ_RETURN", "QOQ_VOLUME_GROWTH", "QOQ_VOLATILITY", "QOQ_HL_RANGE",
-    # Squeeze
-    "SQZ_ON", "SQZ_OFF", "SQZ_NO",
-    "SQZPRO_ON_WIDE", "SQZPRO_ON_NORMAL", "SQZPRO_ON_NARROW", "SQZPRO_OFF", "SQZPRO_NO",
-    # Other
-    "SLOPE_20", "DCU_20_20", "DCL_20_20",
+    # Bands (duplicated above for backwards compatibility)
     "BBU_20_2.0_2.0", "BBL_20_2.0_2.0", "BBP_20_2.0_2.0",
-    "RVOL_10", "CMF_20", "MFI_14", "RETURN_60D",
+]
+
+# Technical columns retired from compute_indicators.py — no longer produced
+# by the indicator pass, but still present (stale) in nifty_500_data.csv from
+# an earlier merge. build_snapshot must keep dropping them at merge time,
+# otherwise they leak back into latest_snapshot.csv with old values.
+RETIRED_TECH_COLS = [
+    "ZLMA_20", "ZLMA_50", "MCGD_14", "ALMA_10",
+    "AO_5_34", "UO_7_14_28",
+    "FISHERT_9_1", "FISHERTs_9_1",
+    "COPPOCK_10_14_11", "BULLP_13", "BEARP_13",
+    "RVGI_14_4", "RVGIs_14_4",
+    "ACCBL_20", "ACCBM_20", "ACCBU_20",
+    "AD", "EFI_13",
+    "SQZ_20_2_20_1.5", "SQZ_ON", "SQZ_OFF", "SQZ_NO",
+    "SQZPRO_20_2_20_2.0_1.5_1.0", "SQZPRO_ON_WIDE", "SQZPRO_ON_NORMAL",
+    "SQZPRO_ON_NARROW", "SQZPRO_OFF", "SQZPRO_NO",
 ]
 
 
-def _read_tail_row(path: str, wanted: set) -> dict | None:
+def _read_tail_row(path: str, wanted: set | None = None) -> dict | None:
     """Read only the header and last data line of a CSV (fast; no pandas parse)."""
     try:
         with open(path, "rb") as f:
@@ -286,6 +283,8 @@ def _read_tail_row(path: str, wanted: set) -> dict | None:
     vals = lines[-1].rstrip("\r").split(",")
     if len(vals) != len(cols):
         return None
+    if wanted is None:
+        return {c: v for c, v in zip(cols, vals) if c}
     return {c: v for c, v in zip(cols, vals) if c in wanted}
 
 
@@ -311,16 +310,23 @@ def _snapshot_tech_row(ticker: str) -> dict | None:
 def get_stock_snapshot(ticker: str, cols: list = None) -> dict | None:
     """Last bar of stock_data/{ticker}.csv for technical columns (cached).
 
-    Accepts a shortName or a .NS symbol. When the history file is missing,
-    falls back to that ticker's row in latest_snapshot.csv.
+    Accepts a shortName or a .NS symbol. Reads every indicator column directly
+    from the stock's own CSV in stock_data/; falls back to latest_snapshot.csv
+    only when the per-stock CSV is missing or unreadable.
     """
     ticker = resolve_ticker(ticker).upper().strip()
     if ticker not in _history_cache:
         path = os.path.join(STOCK_DATA_DIR, f"{ticker}.csv")
-        raw = _read_tail_row(path, set(TECH_SNAPSHOT_COLS)) if os.path.exists(path) else None
-        _history_cache[ticker] = (
-            {c: safe_float(v) for c, v in raw.items()} if raw else _snapshot_tech_row(ticker)
-        )
+        raw = _read_tail_row(path, None) if os.path.exists(path) else None
+        if raw:
+            parsed = {}
+            for c, v in raw.items():
+                if c == "Date":
+                    continue
+                parsed[c] = safe_float(v)
+            _history_cache[ticker] = parsed
+        else:
+            _history_cache[ticker] = _snapshot_tech_row(ticker)
     snap = _history_cache[ticker]
     if snap is None:
         return None
@@ -439,21 +445,28 @@ def fig_to_html(fig) -> str:
     return pio.to_html(fig, full_html=False, include_plotlyjs=False)
 
 
+def format_inr(value: float) -> str:
+    """Format an INR amount using Indian numbering (L Cr / Cr / L)."""
+    if not np.isfinite(value):
+        return "--"
+    sign = "-" if value < 0 else ""
+    a = abs(value)
+    if a >= 1e12:
+        return f"{sign}\u20B9{a / 1e12:.2f}L Cr"
+    if a >= 1e7:
+        return f"{sign}\u20B9{a / 1e7:,.2f} Cr"
+    if a >= 1e5:
+        return f"{sign}\u20B9{a / 1e5:.2f} L"
+    return f"{sign}\u20B9{a:,.2f}"
+
+
 def metric_row(label: str, value, fmt: str = "") -> dict:
-    if isinstance(value, float):
+    if isinstance(value, (float, np.floating)):
+        value = float(value)
         if fmt == "pct":
             display = f"{value:.2f}%" if np.isfinite(value) else "--"
         elif fmt == "inr":
-            if abs(value) >= 1e12:
-                display = f"\u20B9{value/1e12:.2f}L Cr"
-            elif abs(value) >= 1e9:
-                display = f"\u20B9{value/1e9:.2f} Cr"
-            elif abs(value) >= 1e7:
-                display = f"\u20B9{value/1e7:.2f} Cr"
-            elif abs(value) >= 1e5:
-                display = f"\u20B9{value/1e5:.2f} L"
-            else:
-                display = f"\u20B9{value:,.2f}"
+            display = format_inr(value)
         elif fmt == "price":
             display = f"\u20B9{value:,.2f}" if np.isfinite(value) else "--"
         elif fmt == "ratio":
@@ -474,6 +487,74 @@ def make_result(metrics: list[dict], chart_html: str = "", summary: list[str] = 
 
 
 _overview_hist_cache: dict = {}
+_full_hist_cache: dict = {}
+
+
+def _read_stock_history(ticker: str) -> pd.DataFrame | None:
+    """Full indicator & OHLCV history from stock_data/{ticker}.csv (cached)."""
+    ticker = resolve_ticker(ticker).upper().strip()
+    if ticker not in _full_hist_cache:
+        path = os.path.join(STOCK_DATA_DIR, f"{ticker}.csv")
+        df = None
+        if os.path.exists(path):
+            try:
+                loaded = pd.read_csv(path, index_col=0, parse_dates=True)
+                if len(loaded) >= 2:
+                    df = loaded.sort_index()
+            except (OSError, ValueError):
+                df = None
+        _full_hist_cache[ticker] = df
+    return _full_hist_cache[ticker]
+
+
+def get_indicator_names(ticker: str) -> list[str]:
+    """Return every numeric indicator column available in stock_data/{ticker}.csv."""
+    hist = _read_stock_history(ticker)
+    if hist is None or hist.empty:
+        return []
+    exclude = {"Dividends", "Stock Splits"}
+    cols = []
+    for c in hist.columns:
+        if c in exclude:
+            continue
+        s = pd.to_numeric(hist[c], errors="coerce")
+        if s.notna().any():
+            cols.append(str(c))
+    return cols
+
+
+def get_indicator_series(ticker: str, cols: list[str] | None = None) -> dict:
+    """Return full time-series arrays from stock_data/{ticker}.csv for given columns."""
+    key = resolve_ticker(ticker).upper().strip()
+    hist = _read_stock_history(key)
+    if hist is None or hist.empty:
+        raise ValueError(f"No historical dataset found in stock_data for '{ticker}'.")
+
+    available = get_indicator_names(key)
+    if not cols:
+        cols = ["RSI_14"] if "RSI_14" in available else available[:1]
+    selected = [c for c in cols if c in hist.columns]
+    if not selected:
+        raise ValueError(f"Indicator(s) {cols} not found in stock_data for '{key}'.")
+
+    dates = []
+    for ts in hist.index:
+        try:
+            dates.append(pd.to_datetime(ts).strftime("%Y-%m-%d"))
+        except (TypeError, ValueError):
+            dates.append(str(ts))
+
+    series = {}
+    for c in selected:
+        vals = pd.to_numeric(hist[c], errors="coerce")
+        series[c] = [round(float(v), 4) if np.isfinite(safe_float(v)) else None for v in vals]
+
+    return {
+        "ticker": key,
+        "dates": dates,
+        "available": available,
+        "series": series,
+    }
 
 
 def _read_history_tail(ticker: str, rows: int = 253) -> pd.DataFrame | None:
@@ -552,13 +633,63 @@ def get_stock_overview(ticker: str) -> dict:
         metric_row("Beta", safe_float(row.get("beta")), ""),
     ])
 
+    snap = get_stock_snapshot(ticker) or {}
+    rsi_14 = safe_float(snap.get("RSI_14"))
+    macd_val = safe_float(snap.get("MACD_12_26_9"))
+    sma_20 = safe_float(snap.get("SMA_20"))
+    sma_50 = safe_float(snap.get("SMA_50"))
+    sma_200 = safe_float(snap.get("SMA_200"))
+    atr_14 = safe_float(snap.get("ATR_14"))
+    bbp = safe_float(snap.get("BBP_20_2.0_2.0"))
+    rvol_10 = safe_float(snap.get("RVOL_10"))
+    cmf_20 = safe_float(snap.get("CMF_20"))
+    ret_60d = safe_float(snap.get("RETURN_60D"))
+    hist_vol = safe_float(snap.get("HIST_VOL_20"))
+
+    tech_metrics = [
+        metric_row("RSI (14)", rsi_14),
+        metric_row("MACD (12,26,9)", macd_val),
+        metric_row("SMA 20", sma_20, "price"),
+        metric_row("SMA 50", sma_50, "price"),
+        metric_row("SMA 200", sma_200, "price"),
+        metric_row("ATR (14)", atr_14, "price"),
+        metric_row("Bollinger %B", bbp),
+        metric_row("RVOL (10D)", rvol_10, "ratio"),
+        metric_row("CMF (20)", cmf_20),
+        metric_row("60D Return", ret_60d * 100 if np.isfinite(ret_60d) else np.nan, "pct"),
+        metric_row("20D Volatility", hist_vol * 100 if np.isfinite(hist_vol) else np.nan, "pct"),
+    ]
+
     return {
         "ticker": ticker,
         "name": str(row.get("shortName", "") or row.get("longName", "") or ticker),
         "sector": str(row.get("sector", "") or ""),
         "industry": str(row.get("industry", "") or ""),
+        "as_of": as_of,
+        "price": round(float(price), 2) if np.isfinite(price) else None,
+        "day_change_pct": round(float(day_change_pct), 2) if np.isfinite(day_change_pct) else None,
+        "low_52w": round(float(lo_52w), 2) if np.isfinite(lo_52w) else None,
+        "high_52w": round(float(hi_52w), 2) if np.isfinite(hi_52w) else None,
         "metrics": metrics,
+        "tech_metrics": tech_metrics,
     }
+
+
+def to_date_list(idx) -> list[str]:
+    """Convert a DatetimeIndex/Index to plain ISO date strings (avoids Plotly bdata)."""
+    out = []
+    for ts in idx:
+        try:
+            out.append(pd.to_datetime(ts).strftime("%Y-%m-%d"))
+        except (TypeError, ValueError):
+            out.append(str(ts))
+    return out
+
+
+def to_num_list(values) -> list[float | None]:
+    """Convert a Series/array to plain Python floats/None (avoids Plotly bdata)."""
+    s = pd.to_numeric(pd.Series(values), errors="coerce")
+    return [float(v) if np.isfinite(v) else None for v in s]
 
 
 def get_stock_chart(ticker: str) -> str:
@@ -574,13 +705,13 @@ def get_stock_chart(ticker: str) -> str:
     # Ensure numeric
     for col in ["Open", "High", "Low", "Close", "Volume"]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
-    df = df.dropna(subset=["Close"])
+    df = df.dropna(subset=["Close"]).sort_index()
 
-    dates = df.index
-    close = df["Close"]
-    high = df["High"]
-    low = df["Low"]
-    opn = df["Open"]
+    dates = to_date_list(df.index)
+    close = to_num_list(df["Close"])
+    high = to_num_list(df["High"])
+    low = to_num_list(df["Low"])
+    opn = to_num_list(df["Open"])
 
     # Create subplots: 2 rows, 2 columns
     # Row 1: Candlestick (spans both columns)
@@ -597,7 +728,6 @@ def get_stock_chart(ticker: str) -> str:
     )
 
     # --- Candlestick ---
-    colors = ["#26a69a" if c >= o else "#ef5350" for c, o in zip(close, opn)]
     fig.add_trace(go.Candlestick(
         x=dates, open=opn, high=high, low=low, close=close,
         increasing_line_color="#26a69a", decreasing_line_color="#ef5350",
@@ -608,18 +738,18 @@ def get_stock_chart(ticker: str) -> str:
     # --- SMA overlays ---
     if "SMA_20" in df.columns:
         fig.add_trace(go.Scatter(
-            x=dates, y=df["SMA_20"], mode="lines",
+            x=dates, y=to_num_list(df["SMA_20"]), mode="lines",
             line=dict(color="#ffd93d", width=1.2), name="SMA 20",
         ), row=1, col=1)
     if "SMA_50" in df.columns:
         fig.add_trace(go.Scatter(
-            x=dates, y=df["SMA_50"], mode="lines",
+            x=dates, y=to_num_list(df["SMA_50"]), mode="lines",
             line=dict(color="#00d2ff", width=1.2), name="SMA 50",
         ), row=1, col=1)
 
     # --- RSI ---
     if "RSI_14" in df.columns:
-        rsi = df["RSI_14"]
+        rsi = to_num_list(df["RSI_14"])
         fig.add_trace(go.Scatter(
             x=dates, y=rsi, mode="lines",
             line=dict(color="#e0e0e0", width=1.2), name="RSI",
@@ -635,12 +765,15 @@ def get_stock_chart(ticker: str) -> str:
 
     # --- MACD ---
     if "MACD_12_26_9" in df.columns and "MACDs_12_26_9" in df.columns:
-        macd_line = df["MACD_12_26_9"]
-        signal_line = df["MACDs_12_26_9"]
-        histogram = df["MACDh_12_26_9"] if "MACDh_12_26_9" in df.columns else macd_line - signal_line
+        macd_s = pd.to_numeric(df["MACD_12_26_9"], errors="coerce")
+        signal_s = pd.to_numeric(df["MACDs_12_26_9"], errors="coerce")
+        hist_s = pd.to_numeric(df["MACDh_12_26_9"], errors="coerce") if "MACDh_12_26_9" in df.columns else (macd_s - signal_s)
+        histogram = to_num_list(hist_s)
+        macd_line = to_num_list(macd_s)
+        signal_line = to_num_list(signal_s)
 
         # Histogram bars
-        hist_colors = ["#26a69a" if v >= 0 else "#ef5350" for v in histogram]
+        hist_colors = ["#26a69a" if (v is not None and v >= 0) else "#ef5350" for v in histogram]
         fig.add_trace(go.Bar(
             x=dates, y=histogram, marker_color=hist_colors,
             name="MACD Hist", showlegend=False, opacity=0.6,
@@ -709,8 +842,9 @@ def build_snapshot(write_path: str = SNAPSHOT_PATH) -> pd.DataFrame:
 
     # Technical column names also exist in nifty_500_data.csv (empty or stale
     # ~Sep 11 snapshot). Drop them so the merge has no _x/_y suffixes and the
-    # fresh stock_data values win.
-    tech_names = set(TECH_SNAPSHOT_COLS)
+    # fresh stock_data values win. Retired indicators are dropped too: they
+    # are no longer produced, so only the stale copies would survive.
+    tech_names = set(TECH_SNAPSHOT_COLS) | set(RETIRED_TECH_COLS)
     df_fund = df_fund[[c for c in df_fund.columns if c not in tech_names]]
 
     # 2. Extract latest technical indicators from all stock_data files

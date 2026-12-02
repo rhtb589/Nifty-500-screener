@@ -1,0 +1,292 @@
+/* ==========================================================
+   Stat-Arb Lab — standalone pairs-trading page.
+   Links after quant.css so it can reuse the shared q-* theme
+   (header, cards, KPI grid, tables, charts, tone chips).
+   ========================================================== */
+
+/* ---------- control card ---------- */
+
+.lab-controls { display: flex; flex-direction: column; gap: 16px; }
+
+.lab-modes { display: inline-flex; gap: 6px; align-self: flex-start; }
+
+.lab-mode {
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 14px;
+  transition: all 0.15s;
+}
+
+.lab-mode:hover { border-color: var(--border-2); color: var(--text); }
+
+.lab-mode.active {
+  background: rgba(0, 210, 255, 0.1);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lab-picker-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lab-field { flex: 1 1 260px; min-width: 240px; }
+
+.lab-field > label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.lab-params { flex: 1 1 320px; }
+
+.lab-param-row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+.lab-param {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.lab-param input {
+  width: 58px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 5px 7px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.lab-param input:focus { border-color: var(--accent); }
+
+.lab-swap {
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 8px 11px;
+  margin-bottom: 1px;
+  transition: all 0.15s;
+}
+
+.lab-swap:hover { border-color: var(--accent); color: var(--accent); }
+
+.lab-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+
+.lab-actions .q-btn[disabled] { opacity: 0.5; cursor: wait; }
+
+.lab-hint { font-size: 12px; color: var(--faint); }
+
+/* ---------- searchable pickers ---------- */
+
+.lab-picker { position: relative; }
+
+.lab-picker input {
+  width: 100%;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  padding: 9px 12px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.lab-picker input:focus { border-color: var(--accent); }
+
+.lab-picker-list {
+  display: none;
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  background: #16161f;
+  border: 1px solid var(--border-2);
+  border-radius: 10px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+
+.lab-picker-list.open { display: block; }
+
+.lab-picker-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 12.5px;
+  padding: 8px 12px;
+}
+
+.lab-picker-opt span { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.lab-picker-opt b { color: var(--accent); font-family: var(--mono); font-size: 11.5px; font-weight: 600; }
+
+.lab-picker-opt:hover { background: rgba(0, 210, 255, 0.08); }
+
+.lab-picker-empty { font-size: 12.5px; color: var(--faint); padding: 10px 12px; }
+
+/* ---------- stat-arb results ---------- */
+
+.q-sa-status {
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--card-2);
+  border: 1px dashed var(--border-2);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
+.q-sa-status b { color: var(--text); }
+
+.q-sa-status.error {
+  color: var(--red);
+  background: rgba(255, 107, 107, 0.08);
+  border-color: rgba(255, 107, 107, 0.35);
+}
+
+.q-sub-card { margin-top: 18px; background: var(--card-2); }
+
+.q-chart-short { height: 180px; }
+
+.q-sa-rules {
+  margin-top: 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--card-2);
+}
+
+.q-sa-rules h4 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #fff;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.q-sa-rules table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.q-sa-rules th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.q-sa-rules td {
+  padding: 7px 10px;
+  border-top: 1px solid rgba(30, 30, 46, 0.7);
+  color: var(--text);
+}
+
+.q-sa-rules td:first-child {
+  font-family: var(--mono);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.q-sa-formula {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--faint);
+  font-family: var(--mono);
+  text-align: center;
+}
+
+.q-table-wide { min-width: 900px; }
+
+.q-row-best td { background: rgba(0, 210, 255, 0.05); }
+
+.q-note-inline { color: var(--faint); font-size: 11px; }
+
+/* ---------- AR(1) forecast card ---------- */
+
+.lab-stats {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 4px 0 14px;
+}
+
+.lab-stat {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  min-width: 118px;
+}
+
+.lab-stat .k {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.lab-stat .v {
+  font-family: var(--mono);
+  font-size: 15px;
+  color: var(--text);
+  margin-top: 3px;
+}
+
+.lab-stat .n { font-size: 11px; color: var(--faint); margin-top: 2px; }
+
+/* ---------- print ---------- */
+
+@media print {
+  .q-controls, .q-back, .lab-actions, .q-sa-status { display: none !important; }
+
+  body { background: #fff; }
+
+  .q-header { border-color: #ddd; }
+
+  .q-main { max-width: none; padding: 0 8px; }
+
+  .q-card, .q-sa-rules {
+    background: #fff;
+    border-color: #ddd;
+    break-inside: avoid;
+    box-shadow: none;
+  }
+
+  .q-chart { display: none; }
+
+  h1, h2, h3, h4, .q-kpi-value, .q-table td, .q-table th { color: #111; }
+
+  .q-kpi-card, .lab-controls { border-color: #ddd; background: #fff; }
+}

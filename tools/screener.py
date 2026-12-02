@@ -97,12 +97,8 @@ FIELD_MAP = {
     "hma_20": "HMA_20",
     "hma_50": "HMA_50",
     "kama_10": "KAMA_10",
-    "zlma_20": "ZLMA_20",
-    "zlma_50": "ZLMA_50",
     "vwma_20": "VWMA_20",
     "vwma_50": "VWMA_50",
-    "mcgd_14": "MCGD_14",
-    "alma_10": "ALMA_10",
 
     # --- NEW: Momentum Oscillators ---
     "rsi": "RSI_14",
@@ -120,17 +116,10 @@ FIELD_MAP = {
     "roc_20": "ROC_20",
     "mom_10": "MOM_10",
     "cci": "CCI_20",
-    "ao": "AO_5_34",
-    "uo": "UO_7_14_28",
-    "fisher": "FISHERT_9_1",
-    "fisher_signal": "FISHERTs_9_1",
+    "fisher": "fisher",
+    "fisher_signal": "fisher_trigger",
     "trix": "TRIX_18_9",
     "trix_signal": "TRIXs_18_9",
-    "coppock": "COPPOCK_10_14_11",
-    "bullp": "BULLP_13",
-    "bearp": "BEARP_13",
-    "rvgi": "RVGI_14_4",
-    "rvgi_signal": "RVGIs_14_4",
 
     # --- NEW: Volatility & Bands ---
     "atr": "ATR_14",
@@ -148,17 +137,12 @@ FIELD_MAP = {
     "donchian_lower": "DCL_20_20",
     "ui": "UI_14",
     "hist_vol": "HIST_VOL_20",
-    "accbl": "ACCBL_20",
-    "accbm": "ACCBM_20",
-    "accbu": "ACCBU_20",
 
     # --- NEW: Volume Indicators ---
     "obv": "OBV",
     "mfi": "MFI_14",
     "cmf": "CMF_20",
-    "ad": "AD",
     "adosc": "ADOSC_3_10",
-    "efi": "EFI_13",
     "vwap": "VWAP",
     "pvt": "PVT",
     "nvi": "NVI",
@@ -194,18 +178,6 @@ FIELD_MAP = {
     "qoq_volume_growth": "QOQ_VOLUME_GROWTH",
     "qoq_volatility": "QOQ_VOLATILITY",
     "qoq_hl_range": "QOQ_HL_RANGE",
-
-    # --- NEW: Squeeze ---
-    "sqz": "SQZ_20_2_20_1.5",
-    "sqz_on": "SQZ_ON",
-    "sqz_off": "SQZ_OFF",
-    "sqz_no": "SQZ_NO",
-    "sqzpro": "SQZPRO_20_2_20_2.0_1.5_1.0",
-    "sqzpro_on_wide": "SQZPRO_ON_WIDE",
-    "sqzpro_on_normal": "SQZPRO_ON_NORMAL",
-    "sqzpro_on_narrow": "SQZPRO_ON_NARROW",
-    "sqzpro_off": "SQZPRO_OFF",
-    "sqzpro_no": "SQZPRO_NO",
 
     # --- NEW: Other Technical ---
     "bb_width": "bb_width",
@@ -433,20 +405,7 @@ class ScreenerInput(BaseModel):
             "volume_ratio, forward_peg, sector, industry, eps, forward_eps, beta, "
             "quickRatio, currentRatio, freeCashflow, and more.\n"
             "Available technical columns (latest values from stock_data/*.csv): "
-            "RSI_14, MACD_12_26_9, MACDh_12_26_9, MACDs_12_26_9, "
-            "SMA_20, SMA_50, SMA_100, SMA_200, EMA_20, EMA_50, EMA_100, EMA_200, "
-            "BBU_20_2.0_2.0, BBM_20_2.0_2.0, BBL_20_2.0_2.0, BBP_20_2.0_2.0, "
-            "DCU_20_20, DCM_20_20, DCL_20_20, "
-            "KCLe_20_2, KCBe_20_2, KCUe_20_2, "
-            "ATR_14, RVOL_10, CMF_20, MFI_14, VWAP, "
-            "RETURN_1D, RETURN_5D, RETURN_20D, RETURN_60D, RETURN_120D, RETURN_252D, "
-            "STOCHk_14_3_3, STOCHd_14_3_3, WILLR_14, CCI_20, AO_5_34, UO_7_14_28, "
-            "OBV, CMF_20, MFI_14, VWAP, AD, ADOSC_3_10, "
-            "SLOPE_20, LINREG_20, "
-            "DCU_20_20, DCL_20_20, BBU_20_2.0_2.0, BBL_20_2.0_2.0, BBP_20_2.0_2.0, "
-            "RVOL_10, CMF_20, MFI_14, VWAP, RETURN_60D, RETURN_20D, RETURN_120D, "
-            "SQZ_ON, SQZ_OFF, SQZ_NO, ATR_14, ADX_14, CCI_20, WILLR_14, UO_7_14_28, "
-            "and many more.\n"
+            f"{FIELD_MAP.keys()}"
             "ALIASES (also accepted): rsi/rsi_14 → RSI_14, macd → MACD_12_26_9, "
             "bb_upper/bb_lower/bb_middle/bb_pct → BBU_20_2.0_2.0/BBL_20_2.0_2.0/BBM_20_2.0_2.0/BBP_20_2.0_2.0, "
             "donchian_upper/donchian_lower → DCU_20_20/DCL_20_20, "

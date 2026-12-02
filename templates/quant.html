@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quantitative Analysis</title>
+<link rel="stylesheet" href="/static/quant.css">
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+
+<header class="q-header">
+  <div class="q-header-left">
+    <button class="q-back" type="button" onclick="goBack()">&larr; Back</button>
+    <div class="q-id">
+      <div class="q-title-row">
+        <h1 id="qName">Loading&hellip;</h1>
+        <span class="q-badge q-badge-ticker" id="qTicker"></span>
+        <span class="q-badge q-badge-live"><span class="q-dot"></span>Quantitative Analysis</span>
+      </div>
+      <p class="q-sub" id="qSub">Factor percentiles, technical regime and risk statistics &bull; Nifty 500 cross-section</p>
+    </div>
+  </div>
+  <div class="q-controls">
+    <button class="q-btn q-btn-primary" type="button" onclick="openStatArbLab()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v6m6-6v6M5 9h14l-1.5 11a2 2 0 01-2 1.8h-7a2 2 0 01-2-1.8L5 9z"/></svg>
+      Stat-Arb Lab
+    </button>
+    <button class="q-btn" type="button" onclick="exportCSV()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+      Export CSV
+    </button>
+    <button class="q-btn" type="button" onclick="window.print()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+      Print / PDF
+    </button>
+  </div>
+</header>
+
+<main class="q-main">
+  <div class="q-error" id="qError" style="display:none"></div>
+
+  <section>
+    <div class="q-block-head">
+      <h2 id="qKpiTitle">Quant Snapshot</h2>
+      <span class="q-note">Percentiles rank this stock against the <b>Nifty 500</b> universe &bull; <b id="qAsOf"></b></span>
+    </div>
+    <div class="q-kpi-grid" id="qKpis"></div>
+  </section>
+
+  <section class="q-card">
+    <div class="q-card-head">
+      <div>
+        <h3>Price, Trend &amp; Drawdown</h3>
+        <p>Closing price with 50/200-DMA overlays and the 1-year underwater curve</p>
+      </div>
+      <span class="q-tag">&#8377; &bull; last 12 months</span>
+    </div>
+    <div class="q-chart q-chart-tall" id="qPriceChart"></div>
+    <div class="q-chart" id="qDrawdownChart"></div>
+  </section>
+
+  <section class="q-card" id="qExplorerCard">
+    <div class="q-card-head">
+      <div>
+        <h3>Indicator History Explorer</h3>
+        <p>Full historical series from <code>stock_data</code> for every indicator (auto-scaled to actual indicator range)</p>
+      </div>
+      <div class="q-table-controls">
+        <select id="qIndSelect" onchange="loadExplorerIndicator(this.value)" style="background:#0e0e16;color:#e0e0e0;border:1px solid #2a2a3a;border-radius:7px;padding:6px 10px;font-size:.82rem"></select>
+      </div>
+    </div>
+    <div id="qIndQuickPills" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px"></div>
+    <div class="q-chart" id="qExplorerChart"></div>
+  </section>
+
+  <section class="q-charts">
+    <div class="q-card">
+      <div class="q-card-head">
+        <div>
+          <h3 id="qRadarTitle">Factor Percentiles</h3>
+          <p>0 = weakest, 100 = strongest stock in the universe</p>
+        </div>
+        <span class="q-tag" id="qRadarTag"></span>
+      </div>
+      <div class="q-chart" id="qRadarChart"></div>
+    </div>
+    <div class="q-card">
+      <div class="q-card-head">
+        <div>
+          <h3>Returns vs Universe</h3>
+          <p>Total return per window with the Nifty 500 percentile (line)</p>
+        </div>
+        <span class="q-tag">%</span>
+      </div>
+      <div class="q-chart" id="qReturnsChart"></div>
+    </div>
+  </section>
+
+  <section class="q-card">
+    <div class="q-table-head">
+      <div>
+        <h3>Technical &amp; Risk Indicators</h3>
+        <p>Latest bar from the indicator dataset, grouped by signal family</p>
+      </div>
+      <div class="q-table-controls">
+        <input type="text" id="qSearch" placeholder="Filter indicator (e.g. 'RSI')&hellip;" oninput="renderIndicators(this.value)">
+        <button type="button" class="q-link-btn" onclick="clearSearch()">Reset</button>
+      </div>
+    </div>
+    <div class="q-table-wrap">
+      <table class="q-table">
+        <thead>
+          <tr>
+            <th scope="col" class="q-th-label">Indicator</th>
+            <th scope="col">Value</th>
+            <th scope="col">Context</th>
+          </tr>
+        </thead>
+        <tbody id="qTableBody"></tbody>
+      </table>
+    </div>
+    <div class="q-table-foot">
+      <span>Tones: <b class="q-chip good">good</b> favourable, <b class="q-chip warn">warn</b> extended or risky, <b class="q-chip bad">bad</b> weak.</span>
+      <span id="qSource">Source: stock_data indicator snapshot</span>
+    </div>
+  </section>
+
+  <section class="q-card">
+    <div class="q-table-head">
+      <div>
+        <h3>Cross-Section vs Nifty 500</h3>
+        <p>Percentile of each metric across the universe — direction-adjusted tone</p>
+      </div>
+    </div>
+    <div class="q-table-wrap">
+      <table class="q-table">
+        <thead>
+          <tr>
+            <th scope="col" class="q-th-label">Metric</th>
+            <th scope="col">Value</th>
+            <th scope="col">Universe Percentile</th>
+          </tr>
+        </thead>
+        <tbody id="qPeerBody"></tbody>
+      </table>
+    </div>
+    <div class="q-table-foot">
+      <span>* Percentile = share of Nifty 500 stocks with a lower reading. Green marks the direction that is favourable for that metric (e.g. a low P/E).</span>
+    </div>
+  </section>
+
+  <section class="q-card q-insights">
+    <h3>Key Insights</h3>
+    <ul id="qSummary"></ul>
+  </section>
+</main>
+
+<script>
+const TICKER = {{ ticker | tojson }};
+let payload = null;
+
+const nf = (v, dp) => (v === null || v === undefined || Number.isNaN(v)
+  ? "—"
+  : Number(v).toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp }));
+const pct = (v, dp = 1) => (v === null || v === undefined || Number.isNaN(v) ? "—" : nf(v, dp) + "%");
+const spct = (v, dp = 1) => (v === null || v === undefined || Number.isNaN(v)
+  ? "—"
+  : (v >= 0 ? "+" : "") + nf(v, dp) + "%");
+const has = arr => Array.isArray(arr) && arr.some(v => v !== null && v !== undefined && !Number.isNaN(v));
+
+function goBack() {
+  const ref = document.referrer;
+  if (ref && ref.indexOf(location.origin) === 0) history.back();
+  else location.href = "/";
+}
+
+function openStatArbLab() {
+  location.href = "/stat_arb/" + encodeURIComponent(TICKER);
+}
+
+function showError(message) {
+  const box = document.getElementById("qError");
+  box.textContent = message;
+  box.style.display = "block";
+  document.getElementById("qName").textContent = "Quantitative Analysis";
+}
+
+function renderHeader() {
+  document.title = payload.name + " (" + payload.ticker + ") — Quantitative Analysis";
+  document.getElementById("qName").textContent = payload.name;
+  document.getElementById("qTicker").textContent = "NSE: " + payload.ticker.replace(".NS", "");
+  const sub = [payload.sector, payload.industry].filter(Boolean);
+  document.getElementById("qSub").textContent =
+    "Factor percentiles, technical regime and risk statistics • Nifty 500 cross-section" +
+    (sub.length ? " • " + sub.join(" • ") : "");
+  document.getElementById("qAsOf").textContent = payload.as_of ? "Data as of " + payload.as_of : "";
+  document.getElementById("qSource").textContent =
+    "Source: " + payload.ticker + " indicator snapshot" + (payload.as_of ? " (" + payload.as_of + ")" : "");
+  if (payload.factors) {
+    document.getElementById("qRadarTitle").textContent =
+      "Factor Percentiles — " + payload.factors.grade;
+    document.getElementById("qRadarTag").textContent =
+      "Score " + (payload.factors.score === null ? "—" : nf(payload.factors.score, 0)) + " / 100";
+  }
+}
+
+function kpiCard(label, value, note, tone) {
+  return '<div class="q-kpi-card">' +
+    '<div class="q-kpi-label">' + label + "</div>" +
+    '<div class="q-kpi-value">' + value + "</div>" +
+    '<div class="q-kpi-foot">' +
+      '<span class="q-tone ' + (tone || "flat") + '">' + (note || "—") + "</span>" +
+    "</div>" +
+  "</div>";
+}
+
+function renderKPIs() {
+  const grid = document.getElementById("qKpis");
+  grid.innerHTML = (payload.kpis || []).map(k =>
+    kpiCard(k.label, k.value, k.note, k.tone)
+  ).join("");
+}
+
+/* ---------------- charts ---------------- */
+
+function baseLayout(height) {
+  return {
+    template: "plotly_dark",
+    paper_bgcolor: "#12121a",
+    plot_bgcolor: "#0e0e16",
+    font: { color: "#e0e0e0", family: "Segoe UI, system-ui, sans-serif" },
+    margin: { l: 60, r: 16, t: 24, b: 40 },
+    height: height,
+    legend: {
+      orientation: "h", y: 1.12, x: 0, xanchor: "left",
+      font: { size: 11, color: "#aaa" }
+    },
+    hoverlabel: { bgcolor: "#1a1a2e", bordercolor: "#2a2a3a" },
+    xaxis: { gridcolor: "#16161f", tickfont: { color: "#aaa", size: 11 } },
+    yaxis: { gridcolor: "#1a1a28", zerolinecolor: "#2a2a3a", tickfont: { color: "#888", size: 11 } }
+  };
+}
+
+function chartEmpty(elId, message) {
+  document.getElementById(elId).innerHTML =
+    '<div class="q-empty">' + message + "</div>";
+}
+
+function renderPriceChart() {
+  const p = (payload.charts && payload.charts.price) || {};
+  if (!has(p.dates) || !has(p.close)) {
+    chartEmpty("qPriceChart", "No price history available for this ticker.");
+    return;
+  }
+  const traces = [{
+    type: "scatter", mode: "lines", name: "Close",
+    x: p.dates, y: p.close,
+    line: { color: "#e0e0e0", width: 1.8 }
+  }];
+  if (has(p.sma50)) {
+    traces.push({
+      type: "scatter", mode: "lines", name: "50-DMA",
+      x: p.dates, y: p.sma50,
+      line: { color: "#00d2ff", width: 1.4 }
+    });
+  }
+  if (has(p.sma200)) {
+    traces.push({
+      type: "scatter", mode: "lines", name: "200-DMA",
+      x: p.dates, y: p.sma200,
+      line: { color: "#ffd93d", width: 1.4 }
+    });
+  }
+  const layout = baseLayout(380);
+  layout.yaxis.title = { text: "₹", font: { color: "#555", size: 11 } };
+  layout.yaxis.autorange = true;
+  layout.xaxis.rangeslider = { visible: false };
+  Plotly.react("qPriceChart", traces, layout, { displayModeBar: false, responsive: true });
+}
+
+const QUICK_INDS = ["RSI_14", "MACD_12_26_9", "BBP_20_2.0_2.0", "CMF_20", "RVOL_10", "ATR_14", "HIST_VOL_20", "STOCHk_14_3_3", "CCI_20", "SLOPE_20", "OBV"];
+
+function initIndicatorExplorer() {
+  const names = payload.indicator_names || [];
+  const sel = document.getElementById("qIndSelect");
+  const pills = document.getElementById("qIndQuickPills");
+  if (!names.length) {
+    document.getElementById("qExplorerCard").style.display = "none";
+    return;
+  }
+  sel.innerHTML = names.map(n => '<option value="' + n + '">' + n + '</option>').join("");
+  const availQuick = QUICK_INDS.filter(n => names.includes(n));
+  const initial = availQuick[0] || names[0];
+  sel.value = initial;
+  pills.innerHTML = availQuick.map(n =>
+    '<button type="button" class="q-link-btn q-ind-pill" data-col="' + n + '" onclick="selectQuickIndicator(\'' + n + '\')">' + n + '</button>'
+  ).join("");
+  loadExplorerIndicator(initial);
+}
+
+function selectQuickIndicator(col) {
+  document.getElementById("qIndSelect").value = col;
+  loadExplorerIndicator(col);
+}
+
+async function loadExplorerIndicator(col) {
+  if (!col) return;
+  document.querySelectorAll(".q-ind-pill").forEach(btn => {
+    btn.style.borderColor = btn.dataset.col === col ? "#00d2ff" : "";
+    btn.style.color = btn.dataset.col === col ? "#00d2ff" : "";
+  });
+  try {
+    const resp = await fetch("/api/indicator_series/" + encodeURIComponent(TICKER) + "?cols=" + encodeURIComponent(col));
+    const data = await resp.json();
+    if (!resp.ok || data.error) {
+      chartEmpty("qExplorerChart", data.error || "Indicator history unavailable.");
+      return;
+    }
+    const vals = (data.series && data.series[col]) || [];
+    if (!has(vals)) {
+      chartEmpty("qExplorerChart", "No numeric readings available for " + col + ".");
+      return;
+    }
+    const layout = baseLayout(280);
+    layout.showlegend = false;
+    layout.yaxis.autorange = true;
+    layout.yaxis.title = { text: col, font: { color: "#888", size: 11 } };
+    Plotly.react("qExplorerChart", [{
+      type: "scatter", mode: "lines", name: col,
+      x: data.dates, y: vals,
+      line: { color: "#00d2ff", width: 1.8 }
+    }], layout, { displayModeBar: false, responsive: true });
+  } catch (err) {
+    chartEmpty("qExplorerChart", "Could not load " + col + ".");
+  }
+}
+
+function renderDrawdownChart() {
+  const p = (payload.charts && payload.charts.drawdown) || {};
+  if (!has(p.dates) || !has(p.values)) {
+    chartEmpty("qDrawdownChart", "Not enough history to compute a drawdown curve.");
+    return;
+  }
+  const layout = baseLayout(220);
+  layout.showlegend = false;
+  layout.yaxis.title = { text: "% below peak", font: { color: "#555", size: 11 } };
+  Plotly.react("qDrawdownChart", [{
+    type: "scatter", mode: "lines", name: "Drawdown",
+    x: p.dates, y: p.values,
+    line: { color: "#ff6b6b", width: 1.4 },
+    fill: "tozeroy", fillcolor: "rgba(255,107,107,0.18)"
+  }], layout, { displayModeBar: false, responsive: true });
+}
+
+function renderRadarChart() {
+  const f = payload.factors || {};
+  const labels = f.labels || [];
+  const values = (f.values || []).map(v => (v === null || v === undefined ? 0 : v));
+  if (!labels.length) {
+    chartEmpty("qRadarChart", "Factor inputs unavailable.");
+    return;
+  }
+  const tips = labels.map((l, i) =>
+    l + " (" + (f.weights ? f.weights[i] : "—") + "% weight): " +
+    (f.values[i] === null || f.values[i] === undefined ? "n/a" : nf(f.values[i], 0) + "th percentile")
+  );
+  const layout = baseLayout(340);
+  layout.polar = {
+    bgcolor: "#0e0e16",
+    radialaxis: { range: [0, 100], gridcolor: "#1e1e2e", tickfont: { color: "#888", size: 10 } },
+    angularaxis: { gridcolor: "#1e1e2e", tickfont: { color: "#ccc", size: 12 } }
+  };
+  layout.showlegend = false;
+  Plotly.react("qRadarChart", [{
+    type: "scatterpolar", mode: "lines", name: payload.ticker,
+    r: values.concat([values[0]]),
+    theta: labels.concat([labels[0]]),
+    text: tips.concat([tips[0]]),
+    hovertemplate: "%{text}<extra></extra>",
+    fill: "toself",
+    fillcolor: "rgba(122,92,255,0.18)",
+    line: { color: "#7a5cff", width: 2 }
+  }], layout, { displayModeBar: false, responsive: true });
+}
+
+function renderReturnsChart() {
+  const r = payload.returns || {};
+  if (!has(r.values)) {
+    chartEmpty("qReturnsChart", "Return windows unavailable.");
+    return;
+  }
+  const layout = baseLayout(340);
+  layout.barmode = "group";
+  layout.yaxis.title = { text: "Return %", font: { color: "#555", size: 11 } };
+  layout.yaxis2 = {
+    title: { text: "Percentile", font: { color: "#555", size: 11 } },
+    overlaying: "y", side: "right", range: [0, 100],
+    gridcolor: "rgba(0,0,0,0)", tickfont: { color: "#888", size: 11 }
+  };
+  const colors = (r.values || []).map(v => (v >= 0 ? "#6bcb77" : "#ff6b6b"));
+  Plotly.react("qReturnsChart", [
+    {
+      type: "bar", name: "Return",
+      x: r.labels, y: r.values,
+      marker: { color: colors, opacity: 0.85 }, corner: { radius: 4 },
+      hovertemplate: "%{x}: %{y:.1f}%<extra>Return</extra>"
+    },
+    {
+      type: "scatter", mode: "lines+markers", name: "Universe percentile",
+      x: r.labels, y: r.percentiles,
+      yaxis2: "y2",
+      line: { color: "#00d2ff", width: 2 }, marker: { size: 7 },
+      hovertemplate: "%{x}: %{y:.0f}th pct<extra>Percentile</extra>"
+    }
+  ], layout, { displayModeBar: false, responsive: true });
+}
+
+function renderCharts() {
+  if (!payload || typeof Plotly === "undefined") return;
+  renderPriceChart();
+  renderDrawdownChart();
+  renderRadarChart();
+  renderReturnsChart();
+}
+
+/* ---------------- tables ---------------- */
+
+function renderIndicators(filterQuery) {
+  const query = (filterQuery || "").toLowerCase().trim();
+  const body = document.getElementById("qTableBody");
+  let html = "";
+  let shown = 0;
+
+  (payload.indicators || []).forEach(group => {
+    const rows = group.rows.filter(r =>
+      !query || (r.label + " " + (r.note || "")).toLowerCase().includes(query));
+    if (!rows.length) return;
+    if (!query) {
+      html += '<tr class="q-section-row"><td colspan="3">' + group.title + "</td></tr>";
+    }
+    rows.forEach(r => {
+      shown++;
+      html += '<tr class="q-row">' +
+        '<td class="q-label">' + r.label + "</td>" +
+        '<td class="q-value">' + r.value +
+          '<span class="q-chip ' + (r.tone || "flat") + '">' + (r.tone || "flat") + "</span></td>" +
+        '<td class="q-note-cell">' + (r.note || "") + "</td>" +
+        "</tr>";
+    });
+  });
+
+  if (!shown) {
+    html = '<tr><td colspan="3" class="q-no-rows">' +
+      'No indicators match "' + (filterQuery || "") + '".</td></tr>';
+  }
+  body.innerHTML = html;
+}
+
+function clearSearch() {
+  document.getElementById("qSearch").value = "";
+  renderIndicators("");
+}
+
+function renderPeers() {
+  const body = document.getElementById("qPeerBody");
+  body.innerHTML = (payload.peers || []).map(p => {
+    const pctl = (p.pctl === null || p.pctl === undefined) ? null : p.pctl;
+    const meter = pctl === null
+      ? '<span class="q-bar-val">—</span>'
+      : '<div class="q-bar"><span style="width:' + Math.max(0, Math.min(100, pctl)).toFixed(0) + '%"></span></div>' +
+        '<span class="q-bar-val">' + nf(pctl, 0) + "</span>";
+    return '<tr class="q-row">' +
+      '<td class="q-label">' + p.label +
+        '<span class="q-chip ' + (p.tone || "flat") + '">' + (p.tone || "flat") + "</span></td>" +
+      '<td class="q-value">' + p.value + "</td>" +
+      '<td><div class="q-pctl">' + meter + "</div></td>" +
+      "</tr>";
+  }).join("");
+}
+
+function renderSummary() {
+  document.getElementById("qSummary").innerHTML =
+    (payload.summary || []).map(s => "<li>" + s + "</li>").join("");
+}
+
+/* ---------------- export ---------------- */
+
+function csvCell(text) {
+  return '"' + String(text).replace(/"/g, '""') + '"';
+}
+
+function exportCSV() {
+  if (!payload) return;
+  const lines = [[csvCell("Quantitative Analysis — " + payload.ticker)].join(",")];
+
+  if (payload.kpis && payload.kpis.length) {
+    lines.push([csvCell("Snapshot")].join(","));
+    payload.kpis.forEach(k =>
+      lines.push([csvCell(k.label), csvCell(k.value), csvCell(k.note || "")].join(",")));
+  }
+
+  (payload.indicators || []).forEach(group => {
+    lines.push([csvCell(group.title)].join(","));
+    group.rows.forEach(r =>
+      lines.push([csvCell(r.label), csvCell(r.value), csvCell(r.note || "")].join(",")));
+  });
+
+  if (payload.returns && payload.returns.labels) {
+    lines.push([csvCell("Window"), csvCell("Return %"), csvCell("Universe percentile")].join(","));
+    payload.returns.labels.forEach((label, i) =>
+      lines.push([csvCell(label),
+        payload.returns.values[i] == null ? "" : Number(payload.returns.values[i]).toFixed(2),
+        payload.returns.percentiles[i] == null ? "" : Number(payload.returns.percentiles[i]).toFixed(1)].join(",")));
+  }
+
+  if (payload.peers && payload.peers.length) {
+    lines.push([csvCell("Cross-section vs Nifty 500")].join(","));
+    payload.peers.forEach(p =>
+      lines.push([csvCell(p.label), csvCell(p.value),
+        p.pctl == null ? "" : Number(p.pctl).toFixed(1)].join(",")));
+  }
+
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = payload.ticker + "_Quantitative_Analysis.csv";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(link.href);
+}
+
+/* ---------------- boot ---------------- */
+
+async function load() {
+  try {
+    const resp = await fetch("/api/quant/" + encodeURIComponent(TICKER));
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error || ("HTTP " + resp.status));
+    payload = data;
+    renderHeader();
+    renderKPIs();
+    renderIndicators("");
+    renderPeers();
+    renderSummary();
+    renderCharts();
+    initIndicatorExplorer();
+  } catch (err) {
+    showError("Could not load the quantitative analysis: " + err.message);
+  }
+}
+
+load();
+</script>
+</body>
+</html>
