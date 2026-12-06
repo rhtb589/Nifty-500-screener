@@ -1,29 +1,22 @@
 """
-Import financial statements from yfinance for every NIFTY 500 ticker.
+Import financial statements from yfinance for every NIFTY 500 ticker into
+PostgreSQL `stock_financial_statements`.
 
-Six datasets, one CSV per ticker per metric:
+Six statement kinds per ticker:
+    balance_sheet, income_statement, cashflow,
+    quarterly_results/balance_sheet, quarterly_results/income_statement,
+    quarterly_results/cashflow
 
-    data/balance_sheet/{TICKER}.csv            annual balance sheet
-    data/income_statement/{TICKER}.csv         annual income statement
-    data/cashflow/{TICKER}.csv                 annual cash flow
-    data/quarterly_results/balance_sheet/{TICKER}.csv
-    data/quarterly_results/income_statement/{TICKER}.csv
-    data/quarterly_results/cashflow/{TICKER}.csv
-
-A file is only written when it is missing/empty OR the fetched data carries a
-newer reporting period than the stored one (i.e. a new result was declared).
-Restatements of existing periods are ignored. A failed fetch keeps the
-previous file, so the job never destroys data.
+A statement is only written when missing OR the fetched data carries a newer
+reporting period than the stored one. A failed fetch keeps the previous data.
 
 Run:
-
     python refresh_financials.py
     python refresh_financials.py --tickers ACC.NS,SBIN.NS
     python refresh_financials.py --force
 """
 
 import argparse
-import os
 import time
 
 import pandas as pd
@@ -31,16 +24,10 @@ import yfinance as yf
 
 from tools.db import (
     get_ticker_list_db,
-    is_db_configured,
     save_statement_df,
     statement_max_period,
 )
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CSV_PATH = os.path.join(BASE_DIR, "nifty_500_data.csv")
-DATA_DIR = os.path.join(BASE_DIR, "data")
-
-# metric folder (relative to data/) -> yfinance Ticker attribute
 METRICS = {
     "balance_sheet": "balance_sheet",
     "income_statement": "income_stmt",
@@ -50,7 +37,6 @@ METRICS = {
     "quarterly_results/cashflow": "quarterly_cashflow",
 }
 
-# yfinance rate limits — keep the whole 500-ticker / 6-statement run well behaved
 DELAY_PER_STATEMENT = 0.2
 DELAY_PER_TICKER = 0.4
 PAUSE_EVERY = 25
@@ -59,12 +45,7 @@ RETRIES = 3
 
 
 def get_ticker_list():
-    if is_db_configured():
-        tickers = get_ticker_list_db()
-        if tickers:
-            return tickers
-    df = pd.read_csv(CSV_PATH, index_col=0)
-    return sorted(df.index.tolist())
+    return get_ticker_list_db()
 
 
 def fetch_statement(ticker_obj, attr):
@@ -89,19 +70,9 @@ def fetch_statement(ticker_obj, attr):
     return df
 
 
-def stored_max_period(path):
-    """Latest reporting period stored in an existing file, or None."""
-    try:
-        old = pd.read_csv(path, index_col=0, nrows=1)
-        periods = pd.to_datetime(old.columns, errors="coerce").dropna()
-        return periods.max() if len(periods) else None
-    except Exception:
-        return None
-
-
 def refresh(tickers, force=False):
     total = len(tickers)
-    print(f"Importing financial statements for {total} tickers, "
+    print(f"Importing financial statements into PostgreSQL for {total} tickers, "
           f"{len(METRICS)} metrics each...\n")
 
     created = updated = same = 0
@@ -117,10 +88,9 @@ def refresh(tickers, force=False):
 
         if ticker_obj is None:
             failed.append(f"{ticker} (all)")
-            print(f"[{i}/{total}] FAILED {ticker} (all metrics, keeping previous files)")
+            print(f"[{i}/{total}] FAILED {ticker} (all metrics, keeping previous rows)")
         else:
             for folder, attr in METRICS.items():
-                path = os.path.join(DATA_DIR, folder, f"{ticker}.csv")
                 df = fetch_statement(ticker_obj, attr)
                 time.sleep(DELAY_PER_STATEMENT)
 
@@ -128,37 +98,19 @@ def refresh(tickers, force=False):
                     ticker_failed.append(attr)
                     continue
 
-                if is_db_configured():
-                    old_max = statement_max_period(ticker, folder)
-                    new_max = pd.to_datetime(df.columns).max()
-                    if old_max is not None and not force:
-                        if new_max is not None and new_max <= old_max:
-                            status["same"] += 1
-                            continue
-                    save_statement_df(ticker, folder, df)
-                    if old_max is not None:
-                        status["updated"] += 1
-                        updated += 1
-                    else:
-                        status["created"] += 1
-                        created += 1
+                old_max = statement_max_period(ticker, folder)
+                new_max = pd.to_datetime(df.columns).max()
+                if old_max is not None and not force:
+                    if new_max is not None and new_max <= old_max:
+                        status["same"] += 1
+                        continue
+                save_statement_df(ticker, folder, df)
+                if old_max is not None:
+                    status["updated"] += 1
+                    updated += 1
                 else:
-                    if os.path.exists(path) and os.path.getsize(path) > 0 and not force:
-                        old_max = stored_max_period(path)
-                        new_max = pd.to_datetime(df.columns).max()
-                        if old_max is not None and new_max is not None and new_max <= old_max:
-                            status["same"] += 1
-                            continue
-
-                    os.makedirs(os.path.dirname(path), exist_ok=True)
-                    existed = os.path.exists(path) and os.path.getsize(path) > 0
-                    df.to_csv(path)
-                    if existed:
-                        status["updated"] += 1
-                        updated += 1
-                    else:
-                        status["created"] += 1
-                        created += 1
+                    status["created"] += 1
+                    created += 1
 
             same += status["same"]
             if ticker_failed:
@@ -173,14 +125,14 @@ def refresh(tickers, force=False):
             time.sleep(DELAY_PER_TICKER)
 
     print(f"\n{'=' * 50}")
-    print(f"Financial statements import complete")
-    print(f"  Created (file missing): {created}")
-    print(f"  Updated (new period):   {updated}")
-    print(f"  Up-to-date (skipped):   {same}")
+    print("Financial statements import complete")
+    print(f"  Created (missing in DB): {created}")
+    print(f"  Updated (new period):    {updated}")
+    print(f"  Up-to-date (skipped):    {same}")
     if failed:
         kind = "no data / fetch failed"
         print(f"  {kind} ({len(failed)}): {', '.join(failed[:20])}")
-    print(f"  Written under: {DATA_DIR}")
+    print("  Written to PostgreSQL table: stock_financial_statements")
 
 
 def main():

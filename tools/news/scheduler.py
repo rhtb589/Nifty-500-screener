@@ -10,7 +10,6 @@ import time
 from typing import Any, Callable, Dict, Optional
 
 from tools.db import (
-    is_db_configured,
     load_news_scheduler_state,
     save_news_scheduler_state,
 )
@@ -34,8 +33,6 @@ class NewsScheduler:
         self._lock = threading.Lock()
 
     def _load_persisted_state(self) -> None:
-        if not is_db_configured():
-            return
         try:
             saved = load_news_scheduler_state()
             if saved:
@@ -48,8 +45,6 @@ class NewsScheduler:
             pass
 
     def _persist_state(self) -> None:
-        if not is_db_configured():
-            return
         try:
             last_iso = self.last_refresh_time.isoformat() if self.last_refresh_time else None
             save_news_scheduler_state(self.mode, self.interval_minutes, last_iso)

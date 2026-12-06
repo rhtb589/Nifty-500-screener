@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional
 
 from tools.db import (
     get_news_event_by_id,
-    is_db_configured,
     load_all_news_events,
     upsert_news_events,
 )
@@ -23,7 +22,6 @@ from .seed_data import build_curated_seed_events
 from .sources import FREE_FINANCIAL_SOURCES
 from .technical_engine import clear_quotes_cache, get_all_bullish_scrips, get_scrip_technical_detail
 
-_MEM_EVENTS: Dict[str, Dict[str, Any]] = {}
 _SCHEDULER: Optional[NewsScheduler] = None
 _INIT_LOCK = threading.Lock()
 _INITIALIZED = False
@@ -34,28 +32,17 @@ def _event_to_dict(evt: MarketEvent) -> Dict[str, Any]:
 
 
 def _load_events_map() -> Dict[str, Dict[str, Any]]:
-    if is_db_configured():
+    rows = load_all_news_events()
+    if not rows:
+        seeds = [_event_to_dict(e) for e in build_curated_seed_events()]
+        upsert_news_events(seeds)
         rows = load_all_news_events()
-        if not rows:
-            seeds = [_event_to_dict(e) for e in build_curated_seed_events()]
-            upsert_news_events(seeds)
-            rows = load_all_news_events()
-        return {r["id"]: r for r in rows}
-    if not _MEM_EVENTS:
-        for e in build_curated_seed_events():
-            d = _event_to_dict(e)
-            _MEM_EVENTS[d["id"]] = d
-    return _MEM_EVENTS
+    return {r["id"]: r for r in rows}
 
 
 def _save_events(events: List[Dict[str, Any]]) -> None:
-    if not events:
-        return
-    if is_db_configured():
+    if events:
         upsert_news_events(events)
-    else:
-        for evt in events:
-            _MEM_EVENTS[evt["id"]] = evt
 
 
 def execute_feed_refresh() -> Dict[str, Any]:
@@ -192,9 +179,7 @@ def get_events_filtered(
 
 def get_news_event(event_id: str) -> Optional[Dict[str, Any]]:
     initialize_news_service()
-    if is_db_configured():
-        return get_news_event_by_id(event_id)
-    return _MEM_EVENTS.get(event_id)
+    return get_news_event_by_id(event_id)
 
 
 def refresh_news_feeds() -> Dict[str, Any]:
@@ -336,11 +321,7 @@ def get_all_recommendations(
     return {
         "status": "success",
         "total": len(scrips),
-        "data_source": (
-            "Yahoo Finance (NSE Live)"
-            if refresh
-            else ("PostgreSQL (Nifty 500)" if is_db_configured() else "CSV Snapshot (Nifty 500)")
-        ),
+        "data_source": "Yahoo Finance (NSE Live)" if refresh else "PostgreSQL (Nifty 500)",
         "scrips": [sc.model_dump(mode="json") for sc in scrips],
     }
 

@@ -1,24 +1,19 @@
 """
-Compute technical indicators using pandas_ta for all NIFTY 500 stocks.
-Reads from stock_data/ and overwrites each CSV with enriched data.
+Compute technical indicators using pandas_ta for all NIFTY 500 stocks stored
+in PostgreSQL `stock_prices`.
 """
 
-import os
-import glob
 import pandas as pd
 import numpy as np
 import pandas_ta as ta
 
 from tools.db import (
-    is_db_configured,
     list_price_tickers,
     load_stock_prices_df,
     save_stock_prices_df,
 )
 
-STOCK_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stock_data")
-
-# Columns every stock file must start from; everything else is a previously
+# Columns every stock series must start from; everything else is a previously
 # computed indicator that this script regenerates.
 BASE_COLS = ["Open", "High", "Low", "Close", "Volume", "Dividends", "Stock Splits"]
 
@@ -372,60 +367,26 @@ def _process_df(df):
     return df, None
 
 
-def process_stock(filepath):
-    """Process a single stock CSV with all indicators."""
-    try:
-        df = pd.read_csv(filepath, index_col=0, parse_dates=True)
-    except Exception as e:
-        return None, f"Read error: {e}"
-    return _process_df(df)
-
-
 def main():
-    use_db = is_db_configured()
-    if use_db:
-        tickers = list_price_tickers()
-        total = len(tickers)
-        if total == 0:
-            print("No stocks found in PostgreSQL stock_prices. Run download_data.py or migrate_to_postgres.py first.")
-            return
-        print(f"Computing technical indicators in PostgreSQL for {total} stocks...\n")
-        success = 0
-        failed = []
-        for i, ticker in enumerate(tickers, 1):
-            df = load_stock_prices_df(ticker)
-            result, error = _process_df(df)
-            if result is not None:
-                save_stock_prices_df(ticker, result)
-                success += 1
-                print(f"[{i}/{total}] Processed {ticker} ({len(result.columns)} columns)")
-            else:
-                failed.append(ticker)
-                print(f"[{i}/{total}] Failed {ticker}: {error}")
-    else:
-        csv_files = sorted(glob.glob(os.path.join(STOCK_DATA_DIR, "*.csv")))
-        total = len(csv_files)
+    tickers = list_price_tickers()
+    total = len(tickers)
+    if total == 0:
+        print("No stocks found in PostgreSQL stock_prices. Run download_data.py first.")
+        return
 
-        if total == 0:
-            print("No CSV files found in stock_data/. Run download_data.py first.")
-            return
-
-        print(f"Computing technical indicators for {total} stocks...\n")
-
-        success = 0
-        failed = []
-
-        for i, filepath in enumerate(csv_files, 1):
-            ticker = os.path.basename(filepath).replace(".csv", "")
-            result, error = process_stock(filepath)
-
-            if result is not None:
-                result.to_csv(filepath)
-                success += 1
-                print(f"[{i}/{total}] Processed {ticker} ({len(result.columns)} columns)")
-            else:
-                failed.append(ticker)
-                print(f"[{i}/{total}] Failed {ticker}: {error}")
+    print(f"Computing technical indicators in PostgreSQL for {total} stocks...\n")
+    success = 0
+    failed = []
+    for i, ticker in enumerate(tickers, 1):
+        df = load_stock_prices_df(ticker)
+        result, error = _process_df(df)
+        if result is not None:
+            save_stock_prices_df(ticker, result)
+            success += 1
+            print(f"[{i}/{total}] Processed {ticker} ({len(result.columns)} columns)")
+        else:
+            failed.append(ticker)
+            print(f"[{i}/{total}] Failed {ticker}: {error}")
 
     print(f"\n{'='*50}")
     print(f"Processing complete: {success}/{total} stocks")

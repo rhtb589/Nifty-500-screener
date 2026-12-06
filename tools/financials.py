@@ -1,31 +1,20 @@
-"""Derive fundamentals the yfinance snapshot is missing from data/.
+"""Derive missing fundamentals from PostgreSQL stock_financial_statements.
 
-Every NIFTY 500 ticker has annual statements on disk (refresh_financials.py):
-
-    data/balance_sheet/{TICKER}.csv
-    data/income_statement/{TICKER}.csv
-    data/cashflow/{TICKER}.csv
-    data/quarterly_results/income_statement/{TICKER}.csv
-
-`statement_metrics()` turns the latest (and prior) reporting period of those
-files into the same field names/units used by nifty_500_data.csv, so the
-analysis tools can fill a metric that came back NaN from the snapshot.
+`statement_metrics()` turns the latest (and prior) reporting period of the
+annual and quarterly statements stored in PostgreSQL into the same field
+names/units used by stock_fundamentals/stock_snapshot, so the analysis tools
+can fill a metric that came back NaN from the snapshot.
 
 Only finite values are returned — callers decide what to fill.
 This module must not import tools.base (base imports it).
 """
 
-import os
-
 import numpy as np
 import pandas as pd
 
-from .db import is_db_configured, load_statement_df
+from .db import load_statement_df
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-
-# statement folder (relative to data/) -> statement kind used by load_statement
+# statement kinds stored in PostgreSQL stock_financial_statements
 KINDS = (
     "balance_sheet",
     "income_statement",
@@ -79,29 +68,19 @@ def _f(val) -> float:
 
 
 def load_statement(ticker: str, kind: str) -> pd.DataFrame | None:
-    """One ticker's statement: line items x periods, newest period first.
+    """One ticker's statement from PostgreSQL: line items x periods, newest first.
 
-    Reads from PostgreSQL when configured (or data/{kind}/{ticker}.csv
-    fallback). Missing/unreadable statements yield None so a partial dataset
-    never breaks an analysis run.
+    Missing/unavailable statements yield None so a partial dataset never
+    breaks an analysis run.
     """
     key = (ticker, kind)
     if key in _STMT_CACHE:
         return _STMT_CACHE[key]
 
-    df = None
-    if is_db_configured():
-        try:
-            df = load_statement_df(ticker, kind)
-        except Exception:
-            df = None
-    else:
-        path = os.path.join(DATA_DIR, kind, f"{ticker}.csv")
-        if os.path.isfile(path):
-            try:
-                df = pd.read_csv(path, index_col=0)
-            except (OSError, ValueError, pd.errors.ParserError):
-                df = None
+    try:
+        df = load_statement_df(ticker, kind)
+    except Exception:
+        df = None
 
     if df is not None and len(df):
         df = df[~df.index.duplicated(keep="first")]

@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
-# Starts the daily-update scheduler (background) then the app under gunicorn.
-# ENABLE_DAILY_UPDATE=0 disables the scheduler entirely.
+# Verifies PostgreSQL schema connectivity, starts the daily-update scheduler
+# (background), then starts gunicorn.
 #
 # WEB_WORKERS default is 1 on purpose: each gunicorn worker holds its own
-# in-memory CSV cache, so POST /api/reload only resets the worker that
-# serves it. Threads provide concurrency without breaking that. Raise
-# WEB_WORKERS only if you accept stale workers after a daily refresh.
+# in-memory cache, so POST /api/reload only resets the worker that serves it.
 set -e
 
-if [ -n "${DATABASE_URL:-}" ] && [ "${PG_AUTO_SEED:-1}" = "1" ]; then
-    echo "[entrypoint] verifying PostgreSQL schema & initial seed..."
-    python migrate_to_postgres.py --if-empty
-fi
+echo "[entrypoint] verifying PostgreSQL connection & schema..."
+python -c "from tools.db import init_schema; init_schema()"
 
 if [ "${ENABLE_DAILY_UPDATE:-1}" = "1" ]; then
     echo "[entrypoint] daily update scheduler enabled (UPDATE_TIME=${UPDATE_TIME:-17:05}, UPDATE_DAYS=${UPDATE_DAYS:-mon-fri})"

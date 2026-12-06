@@ -1,23 +1,19 @@
 """
-Refresh fundamentals in nifty_500_data.csv from yfinance.
+Refresh fundamentals in PostgreSQL `stock_fundamentals` from yfinance.
 
-Weekly CI job. Only existing columns are updated (names, order and units
-are preserved); a ticker whose fetch fails keeps its previous values, so
-the job never destroys data. Run:
+Only existing columns are updated (names, order and units are preserved);
+a ticker whose fetch fails keeps its previous values, so the job never
+destroys data. Run:
 
     python refresh_fundamentals.py
 """
 
-import os
 import time
 
 import pandas as pd
 import yfinance as yf
 
-from tools.db import is_db_configured, load_fundamentals_df, save_fundamentals_df
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CSV_PATH = os.path.join(BASE_DIR, "nifty_500_data.csv")
+from tools.db import load_fundamentals_df, save_fundamentals_df
 
 # yfinance rate limits — keep the whole 500-ticker run well behaved
 DELAY_PER_TICKER = 0.4
@@ -26,13 +22,9 @@ PAUSE_SECONDS = 3.0
 
 
 def refresh() -> None:
-    use_db = is_db_configured()
-    if use_db:
-        df = load_fundamentals_df()
-        if df is None or df.empty:
-            df = pd.read_csv(CSV_PATH, index_col=0)
-    else:
-        df = pd.read_csv(CSV_PATH, index_col=0)
+    df = load_fundamentals_df()
+    if df is None or df.empty:
+        raise RuntimeError("PostgreSQL table 'stock_fundamentals' is empty.")
     df.index.name = "Ticker"
     cols = list(df.columns)
     numeric_cols = {
@@ -87,12 +79,7 @@ def refresh() -> None:
     for c in numeric_cols:
         df[c] = pd.to_numeric(df[c], errors="coerce")
 
-    if use_db:
-        save_fundamentals_df(df)
-        dest = "PostgreSQL table: stock_fundamentals"
-    else:
-        df.to_csv(CSV_PATH)
-        dest = CSV_PATH
+    save_fundamentals_df(df)
 
     print(f"\n{'=' * 50}")
     print(f"Fundamentals refresh complete")
@@ -101,7 +88,7 @@ def refresh() -> None:
         print(f"  No data returned ({len(no_info)}): {', '.join(no_info[:20])}")
     if failed:
         print(f"  Failed - kept previous values ({len(failed)}): {', '.join(failed[:20])}")
-    print(f"  Written: {dest}")
+    print("  Written: PostgreSQL table stock_fundamentals")
 
 
 if __name__ == "__main__":

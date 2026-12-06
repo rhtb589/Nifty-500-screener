@@ -21,14 +21,13 @@ ticker + parameter set for a few minutes.
 """
 
 import itertools
-import os
 import time
 
 import numpy as np
 import pandas as pd
 
-from .base import STOCK_DATA_DIR, _load_all, resolve_ticker
-from .db import is_db_configured, list_price_tickers, load_close_matrix
+from .base import _load_all, resolve_ticker
+from .db import list_price_tickers, load_close_matrix
 from .quant import _json_safe  # shared NaN -> null sanitizer for jsonify
 
 try:  # statsmodels/scipy are optional so the rest of the app still boots
@@ -118,12 +117,9 @@ def _candidate_tickers(key: str, df: pd.DataFrame) -> tuple[list, str]:
     enough of them, otherwise the wider Nifty 500 universe (capped)."""
     sector = str(df.loc[key].get("sector") or "")
     sector_pool, universe_pool = [], []
-    available = set(list_price_tickers()) if is_db_configured() else None
+    available = set(list_price_tickers())
     for tk in df.index.astype(str):
-        if available is not None:
-            if tk not in available:
-                continue
-        elif not os.path.exists(os.path.join(STOCK_DATA_DIR, f"{tk}.csv")):
+        if tk not in available:
             continue
         universe_pool.append(tk)
         if sector and str(df.loc[tk].get("sector") or "") == sector:
@@ -141,28 +137,8 @@ def _candidate_tickers(key: str, df: pd.DataFrame) -> tuple[list, str]:
 
 
 def _price_matrix(tickers: list) -> pd.DataFrame:
-    """Wide close-price matrix (index = trading date) for `tickers`.
-
-    Stocks with fewer than MIN_OBSERVATIONS valid closes are dropped before
-    the common-date alignment so one short history cannot truncate everyone.
-    """
-    if is_db_configured():
-        return load_close_matrix(tickers, min_observations=MIN_OBSERVATIONS)
-
-    frames = {}
-    for tk in tickers:
-        path = os.path.join(STOCK_DATA_DIR, f"{tk}.csv")
-        try:
-            series = pd.read_csv(path, index_col=0, parse_dates=True)["Close"]
-        except Exception:
-            continue
-        series = pd.to_numeric(series, errors="coerce").dropna()
-        series = series[series > 0]
-        if len(series) >= MIN_OBSERVATIONS:
-            frames[tk] = series
-    if not frames:
-        return pd.DataFrame()
-    return pd.DataFrame(frames).sort_index()
+    """Wide close-price matrix (index = trading date) from PostgreSQL."""
+    return load_close_matrix(tickers, min_observations=MIN_OBSERVATIONS)
 
 
 # ---------- steps 1-2: screening & hedge ratio ----------

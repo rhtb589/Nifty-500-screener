@@ -1,7 +1,6 @@
 # NIFTY 500 Screener — web app + in-container daily data refresh.
-# Python matches the CI workflow (3.12). Data (stock_data/, *.csv) is baked
-# in so the image works standalone; docker-compose bind-mounts the same paths
-# so daily pipeline runs persist to the host.
+# All stock and news data is stored in and accessed exclusively via PostgreSQL.
+# No CSV datasets or secrets are baked into the Docker image.
 
 FROM python:3.12-slim
 
@@ -13,6 +12,7 @@ ENV TZ=Asia/Kolkata \
     FLASK_DEBUG=0 \
     PORT=5000 \
     ENABLE_DAILY_UPDATE=1 \
+    ENABLE_NEWS_SCHEDULER=1 \
     UPDATE_TIME=17:05 \
     UPDATE_DAYS=mon-fri
 
@@ -27,7 +27,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --timeout 120 --retries 5 -r requirements.txt
 
-# Application code + data
+# Application code only (data/ and CSVs are excluded via .dockerignore)
 COPY . .
 
 RUN chmod +x entrypoint.sh

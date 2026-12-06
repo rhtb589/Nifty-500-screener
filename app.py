@@ -1089,8 +1089,8 @@ def api_news_recommendation_detail(ticker):
 
 @app.route("/api/reload", methods=["POST"])
 def api_reload():
-    """Drop cached CSVs so data refreshed by the daily pipeline (scheduler.py)
-    is served immediately, without restarting the app.
+    """Drop in-memory caches so data refreshed in PostgreSQL by the daily
+    pipeline (scheduler.py) is served immediately, without restarting the app.
 
     Optionally protected: set RELOAD_TOKEN in the environment and send it as
     the X-Reload-Token header.
@@ -1100,7 +1100,7 @@ def api_reload():
         return jsonify({"error": "invalid token"}), 403
     reset_caches()
     reset_market_cache()
-    return jsonify({"status": "ok", "detail": "csv caches reset"})
+    return jsonify({"status": "ok", "detail": "postgresql caches reset"})
 
 
 @app.route("/api/analyze", methods=["POST"])

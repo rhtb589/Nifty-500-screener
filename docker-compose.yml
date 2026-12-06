@@ -3,9 +3,9 @@
 #   docker compose up --build -d
 #   open http://localhost:5000
 #
-# PostgreSQL persists stock fundamentals, OHLCV + technical indicators,
-# snapshots, financial statements, and causal news events in the `pgdata` volume.
-# On first boot, empty tables are automatically seeded from the CSV files.
+# All stock fundamentals, OHLCV + technical indicators, snapshots, financial
+# statements, and MarketCausal news events are accessed exclusively via PostgreSQL.
+# Local CSV datasets are excluded from the Docker image and not mounted.
 
 services:
   postgres:
@@ -37,14 +37,13 @@ services:
     ports:
       - "5000:5000"
     env_file:
-      - .env # GOOGLE_API_KEY, DATABASE_URL etc. — never baked into the image
+      - .env # GOOGLE_API_KEY etc. — never baked into the image
     environment:
       TZ: Asia/Kolkata
       FLASK_HOST: 0.0.0.0
       FLASK_DEBUG: "0"
       PORT: "5000"
-      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://postgres:postgres@postgres:5432/nifty500_screener}
-      PG_AUTO_SEED: "1"
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-nifty500_screener}}
       ENABLE_DAILY_UPDATE: "1" # set "0" to disable the in-container scheduler
       ENABLE_NEWS_SCHEDULER: "1"
       UPDATE_TIME: "17:05" # 24h, in TZ above (after 15:30 IST market close)
@@ -57,9 +56,6 @@ services:
       WEB_THREADS: "8"
       WEB_TIMEOUT: "120"
     volumes:
-      - ./stock_data:/app/stock_data
-      - ./nifty_500_data.csv:/app/nifty_500_data.csv
-      - ./latest_snapshot.csv:/app/latest_snapshot.csv
       # .env is NOT baked into the image (.dockerignore); mount it read-only
       # so dotenv.load_dotenv() finds it. env_file above injects the same vars
       # as a fallback. If you recreate .env, run `docker compose down && up -d`.

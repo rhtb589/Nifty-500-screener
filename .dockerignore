@@ -5,6 +5,12 @@ Nifty-500/
 # Secrets — never bake into the image
 .env
 
+# Stock CSV datasets — accessed only via PostgreSQL, never baked into Docker
+stock_data/
+data/
+nifty_500_data.csv
+latest_snapshot.csv
+
 # Python caches / envs
 __pycache__/
 *.py[cod]

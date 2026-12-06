@@ -1,4 +1,3 @@
-import os
 import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
@@ -6,7 +5,6 @@ import plotly.io as pio
 from plotly.subplots import make_subplots
 
 from .db import (
-    is_db_configured,
     load_all_latest_stock_prices,
     load_fundamentals_df,
     load_latest_stock_price_row,
@@ -19,10 +17,6 @@ from .financials import (
     reset_caches as _reset_financial_caches,
 )
 
-CSV_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "nifty_500_data.csv")
-STOCK_DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "stock_data")
-SNAPSHOT_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "latest_snapshot.csv")
-
 _fund_data = None
 _all_data = None
 _history_cache: dict = {}
@@ -31,10 +25,10 @@ _shortname_map: dict | None = None
 
 
 def reset_caches():
-    """Drop every in-memory CSV cache.
+    """Drop every in-memory PostgreSQL cache.
 
-    Called by POST /api/reload after scheduler.py rewrites the data files,
-    so the long-running app serves the fresh fundamentals/technicals
+    Called by POST /api/reload after scheduler.py updates PostgreSQL,
+    so the long-running app serves fresh fundamentals/technicals
     without a process restart.
     """
     global _fund_data, _all_data, _universe_tech, _shortname_map, _enriched_universe
@@ -50,23 +44,20 @@ def reset_caches():
 
 
 def _load_fundamentals():
-    """Raw fundamentals from PostgreSQL (or nifty_500_data.csv fallback).
+    """Raw fundamentals from PostgreSQL stock_fundamentals.
 
     Source of truth for build_snapshot(); also the last-resort fallback for
     _load_all() when the scanning snapshot cannot be read or built.
     """
     global _fund_data
     if _fund_data is None:
-        if is_db_configured():
-            df = load_fundamentals_df()
-            if (df is None or df.empty) and os.environ.get("PG_AUTO_SEED", "1") == "1":
-                from migrate_to_postgres import ensure_seeded
-                ensure_seeded()
-                df = load_fundamentals_df()
-            if df is not None and not df.empty:
-                _fund_data = df
-                return _fund_data
-        _fund_data = pd.read_csv(CSV_PATH, index_col=0)
+        df = load_fundamentals_df()
+        if df is None or df.empty:
+            raise RuntimeError(
+                "PostgreSQL table 'stock_fundamentals' is empty. "
+                "Populate PostgreSQL before running the app."
+            )
+        _fund_data = df
     return _fund_data
 
 
@@ -281,36 +272,11 @@ RETIRED_TECH_COLS = [
 ]
 
 
-def _read_tail_row(path: str, wanted: set | None = None) -> dict | None:
-    """Read only the header and last data line of a CSV (fast; no pandas parse)."""
-    try:
-        with open(path, "rb") as f:
-            header_line = f.readline().decode("utf-8", "replace")
-            if not header_line:
-                return None
-            f.seek(0, 2)
-            end = f.tell()
-            f.seek(max(0, end - 131072))
-            chunk = f.read().decode("utf-8", "replace")
-    except OSError:
-        return None
-    cols = header_line.rstrip("\r\n").split(",")
-    lines = [l for l in chunk.split("\n") if l.strip()]
-    if not lines:
-        return None
-    vals = lines[-1].rstrip("\r").split(",")
-    if len(vals) != len(cols):
-        return None
-    if wanted is None:
-        return {c: v for c, v in zip(cols, vals) if c}
-    return {c: v for c, v in zip(cols, vals) if c in wanted}
-
-
 def _snapshot_tech_row(ticker: str) -> dict | None:
     """Technical columns for `ticker` read from the scanning snapshot row.
 
-    Fallback for get_stock_snapshot() when the per-stock history file is
-    unavailable (e.g. shortName input after resolve, or a missing CSV).
+    Fallback for get_stock_snapshot() when per-stock price history is
+    unavailable in stock_prices.
     """
     try:
         uni = get_enriched_universe()
@@ -326,20 +292,14 @@ def _snapshot_tech_row(ticker: str) -> dict | None:
 
 
 def get_stock_snapshot(ticker: str, cols: list = None) -> dict | None:
-    """Last bar of stock price/indicator history for technical columns (cached).
+    """Last bar of PostgreSQL stock_prices for technical columns (cached).
 
-    Accepts a shortName or a .NS symbol. Reads from PostgreSQL stock_prices
-    when configured (or stock_data/*.csv), falling back to the snapshot row
-    only when per-stock history is unavailable.
+    Accepts a shortName or a .NS symbol. Reads from PostgreSQL stock_prices,
+    falling back to stock_snapshot only when per-stock history is unavailable.
     """
     ticker = resolve_ticker(ticker).upper().strip()
     if ticker not in _history_cache:
-        raw = None
-        if is_db_configured():
-            raw = load_latest_stock_price_row(ticker)
-        else:
-            path = os.path.join(STOCK_DATA_DIR, f"{ticker}.csv")
-            raw = _read_tail_row(path, None) if os.path.exists(path) else None
+        raw = load_latest_stock_price_row(ticker)
         if raw:
             parsed = {}
             for c, v in raw.items():
@@ -360,8 +320,8 @@ def get_stock_snapshot(ticker: str, cols: list = None) -> dict | None:
 def get_universe_tech() -> pd.DataFrame:
     """Last-row CMF_20 / RETURN_60D for the whole universe, indexed by ticker (cached).
 
-    Prefers the cached enriched snapshot and falls back to PostgreSQL
-    stock_prices (or per-file tail reads) if the snapshot lacks these columns.
+    Prefers the cached stock_snapshot universe and falls back to PostgreSQL
+    stock_prices if the snapshot lacks these columns.
     """
     global _universe_tech
     if _universe_tech is None:
@@ -378,20 +338,9 @@ def get_universe_tech() -> pd.DataFrame:
             df = None
         if df is None:
             rows = {}
-            if is_db_configured():
-                latest_all = load_all_latest_stock_prices()
-                for tk, raw in latest_all.items():
-                    rows[tk] = {c: safe_float(raw.get(c)) for c in wanted}
-            else:
-                try:
-                    names = sorted(n for n in os.listdir(STOCK_DATA_DIR) if n.endswith(".csv"))
-                except OSError:
-                    names = []
-                for name in names:
-                    raw = _read_tail_row(os.path.join(STOCK_DATA_DIR, name), set(wanted))
-                    if not raw:
-                        continue
-                    rows[name[:-4]] = {c: safe_float(raw.get(c)) for c in wanted}
+            latest_all = load_all_latest_stock_prices()
+            for tk, raw in latest_all.items():
+                rows[tk] = {c: safe_float(raw.get(c)) for c in wanted}
             df = pd.DataFrame.from_dict(rows, orient="index")
         _universe_tech = df
     return _universe_tech
@@ -517,32 +466,22 @@ _full_hist_cache: dict = {}
 
 
 def _read_stock_history(ticker: str) -> pd.DataFrame | None:
-    """Full indicator & OHLCV history from PostgreSQL (or stock_data CSV)."""
+    """Full indicator & OHLCV history from PostgreSQL stock_prices."""
     ticker = resolve_ticker(ticker).upper().strip()
     if ticker not in _full_hist_cache:
         df = None
-        if is_db_configured():
-            try:
-                loaded = load_stock_prices_df(ticker)
-                if loaded is not None and len(loaded) >= 2:
-                    df = loaded.sort_index()
-            except Exception:
-                df = None
-        else:
-            path = os.path.join(STOCK_DATA_DIR, f"{ticker}.csv")
-            if os.path.exists(path):
-                try:
-                    loaded = pd.read_csv(path, index_col=0, parse_dates=True)
-                    if len(loaded) >= 2:
-                        df = loaded.sort_index()
-                except (OSError, ValueError):
-                    df = None
+        try:
+            loaded = load_stock_prices_df(ticker)
+            if loaded is not None and len(loaded) >= 2:
+                df = loaded.sort_index()
+        except Exception:
+            df = None
         _full_hist_cache[ticker] = df
     return _full_hist_cache[ticker]
 
 
 def get_indicator_names(ticker: str) -> list[str]:
-    """Return every numeric indicator column available in stock_data/{ticker}.csv."""
+    """Return every numeric indicator column available in PostgreSQL for `ticker`."""
     hist = _read_stock_history(ticker)
     if hist is None or hist.empty:
         return []
@@ -558,18 +497,18 @@ def get_indicator_names(ticker: str) -> list[str]:
 
 
 def get_indicator_series(ticker: str, cols: list[str] | None = None) -> dict:
-    """Return full time-series arrays from stock_data/{ticker}.csv for given columns."""
+    """Return full time-series arrays from PostgreSQL stock_prices for given columns."""
     key = resolve_ticker(ticker).upper().strip()
     hist = _read_stock_history(key)
     if hist is None or hist.empty:
-        raise ValueError(f"No historical dataset found in stock_data for '{ticker}'.")
+        raise ValueError(f"No historical dataset found in PostgreSQL for '{ticker}'.")
 
     available = get_indicator_names(key)
     if not cols:
         cols = ["RSI_14"] if "RSI_14" in available else available[:1]
     selected = [c for c in cols if c in hist.columns]
     if not selected:
-        raise ValueError(f"Indicator(s) {cols} not found in stock_data for '{key}'.")
+        raise ValueError(f"Indicator(s) {cols} not found in PostgreSQL for '{key}'.")
 
     dates = []
     for ts in hist.index:
@@ -592,29 +531,16 @@ def get_indicator_series(ticker: str, cols: list[str] | None = None) -> dict:
 
 
 def _read_history_tail(ticker: str, rows: int = 253) -> pd.DataFrame | None:
-    """Last `rows` bars of stock price/indicator history (cached).
-
-    Accepts a shortName or a .NS symbol (resolved to the canonical key).
-    """
+    """Last `rows` bars of PostgreSQL stock_prices (cached)."""
     ticker = resolve_ticker(ticker).upper().strip()
     if ticker not in _overview_hist_cache:
         df = None
-        if is_db_configured():
-            try:
-                loaded = load_stock_prices_df(ticker, tail_rows=rows)
-                if loaded is not None and len(loaded) >= 2:
-                    df = loaded
-            except Exception:
-                df = None
-        else:
-            path = os.path.join(STOCK_DATA_DIR, f"{ticker}.csv")
-            if os.path.exists(path):
-                try:
-                    loaded = pd.read_csv(path, index_col=0, parse_dates=True)
-                    if len(loaded) >= 2:
-                        df = loaded.tail(rows)
-                except (OSError, ValueError):
-                    df = None
+        try:
+            loaded = load_stock_prices_df(ticker, tail_rows=rows)
+            if loaded is not None and len(loaded) >= 2:
+                df = loaded
+        except Exception:
+            df = None
         _overview_hist_cache[ticker] = df
     return _overview_hist_cache[ticker]
 
@@ -858,10 +784,9 @@ def get_stock_chart(ticker: str) -> str:
 _enriched_universe = None
 
 
-def build_snapshot(write_path: str = SNAPSHOT_PATH) -> pd.DataFrame:
+def build_snapshot() -> pd.DataFrame:
     """
-    Build the enriched universe used for scanning and persist it to PostgreSQL
-    (and CSV when PostgreSQL is not configured).
+    Build the enriched universe used for scanning and persist it to PostgreSQL.
 
     One row per ticker:
       - fundamentals from stock_fundamentals (376 columns)
@@ -869,48 +794,27 @@ def build_snapshot(write_path: str = SNAPSHOT_PATH) -> pd.DataFrame:
       - derived columns (_compute_derived_enriched)
       - As_of: latest bar date for that ticker
 
-    Caches the DataFrame in memory and returns it.
+    Writes to PostgreSQL `stock_snapshot`, caches the DataFrame in memory,
+    and returns it.
     """
     global _enriched_universe
 
-    # 1. Load raw fundamentals (NOT _load_all — that reads this function's
-    #    own output via get_enriched_universe).
     df_fund = _load_fundamentals().copy()
     df_fund.index.name = "Ticker"
     df_fund = df_fund.reset_index()
 
-    # Technical column names also exist in nifty_500_data.csv (empty or stale
-    # ~Sep 11 snapshot). Drop them so the merge has no _x/_y suffixes and the
-    # fresh stock_data values win. Retired indicators are dropped too: they
-    # are no longer produced, so only the stale copies would survive.
     tech_names = set(TECH_SNAPSHOT_COLS) | set(RETIRED_TECH_COLS)
     df_fund = df_fund[[c for c in df_fund.columns if c not in tech_names]]
 
-    # 2. Extract latest technical indicators from PostgreSQL or stock_data CSVs
     wanted_cols = set(TECH_SNAPSHOT_COLS) | {"Date"}
     tech_rows = {}
     as_of_rows = {}
 
-    if is_db_configured():
-        latest_all = load_all_latest_stock_prices()
-        for ticker, raw in latest_all.items():
-            date_str = str(raw.get("Date") or "")
-            as_of_rows[ticker] = date_str.split(" ")[0]
-            tech_rows[ticker] = {c: safe_float(raw.get(c)) for c in (wanted_cols - {"Date"})}
-    else:
-        try:
-            names = sorted(n for n in os.listdir(STOCK_DATA_DIR) if n.endswith(".csv"))
-        except OSError:
-            names = []
-
-        for name in names:
-            ticker = name[:-4]  # remove .csv
-            raw = _read_tail_row(os.path.join(STOCK_DATA_DIR, name), wanted_cols)
-            if not raw:
-                continue
-            date_str = str(raw.get("Date") or "")
-            as_of_rows[ticker] = date_str.split(" ")[0]
-            tech_rows[ticker] = {c: safe_float(raw.get(c)) for c in (wanted_cols - {"Date"})}
+    latest_all = load_all_latest_stock_prices()
+    for ticker, raw in latest_all.items():
+        date_str = str(raw.get("Date") or "")
+        as_of_rows[ticker] = date_str.split(" ")[0]
+        tech_rows[ticker] = {c: safe_float(raw.get(c)) for c in (wanted_cols - {"Date"})}
 
     if not tech_rows:
         merged = df_fund
@@ -918,59 +822,33 @@ def build_snapshot(write_path: str = SNAPSHOT_PATH) -> pd.DataFrame:
         df_tech = pd.DataFrame.from_dict(tech_rows, orient="index")
         df_tech.index.name = "Ticker"
         df_tech = df_tech.reset_index()
-
-        # 3. Merge fundamentals + technicals on Ticker (outer join keeps all tickers)
         merged = pd.merge(df_fund, df_tech, on="Ticker", how="outer")
 
-    # 4. Latest bar date per ticker
     merged["As_of"] = merged["Ticker"].map(as_of_rows).fillna("")
-
-    # 5. Recompute derived columns that depend on technicals
     merged = _compute_derived_enriched(merged)
 
-    if is_db_configured():
-        save_snapshot_df(merged)
-    elif write_path:
-        merged.to_csv(write_path, index=False)
-
+    save_snapshot_df(merged)
     _enriched_universe = merged
     return merged
 
 
 def get_enriched_universe() -> pd.DataFrame:
     """
-    Return the scanning universe from PostgreSQL stock_snapshot (or
-    latest_snapshot.csv fallback).
+    Return the scanning universe from PostgreSQL stock_snapshot.
 
     The snapshot holds one row per ticker: fundamentals + latest technical
-    indicators + derived columns + As_of date. If missing or empty it is
-    auto-seeded / rebuilt automatically.
+    indicators + derived columns + As_of date. If empty, it is rebuilt from
+    stock_fundamentals and stock_prices automatically.
     """
     global _enriched_universe
     if _enriched_universe is not None:
         return _enriched_universe
 
-    if is_db_configured():
-        df = load_snapshot_df()
-        if (df is None or df.empty) and os.environ.get("PG_AUTO_SEED", "1") == "1":
-            from migrate_to_postgres import ensure_seeded
-            ensure_seeded()
-            df = load_snapshot_df()
-        if df is not None and len(df):
-            _enriched_universe = df
-            return _enriched_universe
-        return build_snapshot()
+    df = load_snapshot_df()
+    if df is not None and len(df):
+        _enriched_universe = df
+        return _enriched_universe
 
-    if os.path.exists(SNAPSHOT_PATH) and os.path.getsize(SNAPSHOT_PATH) > 0:
-        try:
-            df = pd.read_csv(SNAPSHOT_PATH)
-        except (OSError, ValueError, pd.errors.ParserError):
-            df = None
-        if df is not None and len(df):
-            _enriched_universe = df
-            return _enriched_universe
-
-    # Auto-rebuild if missing (or unreadable/empty)
     return build_snapshot()
 
 

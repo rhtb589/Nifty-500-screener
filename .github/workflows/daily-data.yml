@@ -1,12 +1,7 @@
-# Daily data pipeline: fundamentals -> OHLCV -> technical indicators -> snapshot.
-# Runs Mon-Fri at 17:00 IST (11:30 UTC), after the 15:30 IST market close.
-# Fundamentals are refreshed EVERY run (replaces the old weekly workflow), so
-# the committed latest_snapshot.csv always carries current fundamentals +
-# fresh technicals whenever CI/CD runs.
-#
-# Data files are committed back to the repo, then the refreshed image
-# (Dockerfile bakes the fresh data in) is built and pushed to GHCR with
-# :latest and :YYYYMMDD tags.
+# Daily data pipeline + Docker image build.
+# Stock data is stored exclusively in PostgreSQL and excluded from Git/Docker.
+# Configure repository secret DATABASE_URL to run the daily refresh against
+# your hosted PostgreSQL server from GitHub Actions.
 
 name: Daily data update
 
@@ -16,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # commit refreshed data back to the repo
+  contents: read
   packages: write # pre-approved for the docker push step below
 
 concurrency:
@@ -40,32 +35,18 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Refresh fundamentals from yfinance
-        run: python refresh_fundamentals.py
-
-      - name: Download latest OHLCV
-        run: python download_data.py
-
-      - name: Recompute technical indicators
-        run: python compute_indicators.py
-
-      - name: Rebuild scanning snapshot
-        run: python build_snapshot.py
-
-      - name: Commit refreshed data
+      - name: Refresh fundamentals, OHLCV, indicators & snapshot in PostgreSQL
+        if: ${{ secrets.DATABASE_URL != '' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add nifty_500_data.csv stock_data latest_snapshot.csv
-          if git diff --cached --quiet; then
-            echo "No data changes - skipping commit."
-          else
-            git commit -m "data: daily fundamentals + OHLCV + indicators + snapshot ($(date -u +%F))"
-            git push
-          fi
+          python refresh_fundamentals.py
+          python download_data.py
+          python compute_indicators.py
+          python build_snapshot.py
 
       # ------------------------------------------------------------------
-      # Docker: build the image with the freshly refreshed data baked in,
+      # Docker: build the slim application image (no CSV data baked in),
       # then push to GHCR (:latest + date tag).
       # ------------------------------------------------------------------
       - name: Build & push image to GHCR
