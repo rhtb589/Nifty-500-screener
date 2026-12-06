@@ -454,15 +454,22 @@ def _db_universe_lookup() -> tuple[dict[str, dict[str, Any]], pd.DataFrame | Non
                 price = safe_float(row.get("currentPrice"))
             ret1d = safe_float(row.get("RETURN_1D"))
             chg_pct = round(ret1d * 100, 2) if np.isfinite(ret1d) else safe_float(row.get("fulldayChangePercent"))
+            ema20 = safe_float(row.get("EMA_20"))
+            sma50 = safe_float(row.get("SMA_50"))
+            if not np.isfinite(sma50):
+                sma50 = safe_float(row.get("fiftyDayAverage"))
+            sma200 = safe_float(row.get("SMA_200"))
+            if not np.isfinite(sma200):
+                sma200 = safe_float(row.get("twoHundredDayAverage"))
             lookup[short] = {
                 "nse_symbol": s,
                 "name": str(row.get("shortName") or s),
                 "sector": str(row.get("sector") or ""),
                 "price": round(float(price), 2) if np.isfinite(price) else None,
                 "change_pct": round(float(chg_pct), 2) if np.isfinite(chg_pct) else 0.0,
-                "ema20": safe_float(row.get("EMA_20")),
-                "sma50": safe_float(row.get("SMA_50")),
-                "sma200": safe_float(row.get("SMA_200")),
+                "ema20": ema20,
+                "sma50": sma50,
+                "sma200": sma200,
                 "rsi14": safe_float(row.get("RSI_14")),
                 "macd": safe_float(row.get("MACD_12_26_9")),
                 "macds": safe_float(row.get("MACDs_12_26_9")),
@@ -530,9 +537,15 @@ def _dynamic_nifty500_recommendations(
             continue
 
         close = safe_float(row.get("Close"))
+        if not np.isfinite(close):
+            close = safe_float(row.get("currentPrice"))
         ema20 = safe_float(row.get("EMA_20"))
         sma50 = safe_float(row.get("SMA_50"))
+        if not np.isfinite(sma50):
+            sma50 = safe_float(row.get("fiftyDayAverage"))
         sma200 = safe_float(row.get("SMA_200"))
+        if not np.isfinite(sma200):
+            sma200 = safe_float(row.get("twoHundredDayAverage"))
         rsi = safe_float(row.get("RSI_14"))
         macdh = safe_float(row.get("MACDh_12_26_9"))
         macd = safe_float(row.get("MACD_12_26_9"))
