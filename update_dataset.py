@@ -30,6 +30,14 @@ import pandas as pd
 import compute_indicators
 from download_data import download_stock, get_ticker_list
 from tools.base import SNAPSHOT_PATH, build_snapshot
+from tools.db import (
+    is_db_configured,
+    list_price_tickers,
+    load_fundamentals_df,
+    load_stock_prices_df,
+    save_fundamentals_df,
+    save_stock_prices_df,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(BASE_DIR, "nifty_500_data.csv")
@@ -63,7 +71,10 @@ def refresh_stock_data(end):
         try:
             df, note = download_stock(ticker, end=end)
             if df is not None and len(df) > 0:
-                df.to_csv(os.path.join(STOCK_DATA_DIR, f"{ticker}.csv"))
+                if is_db_configured():
+                    save_stock_prices_df(ticker, df)
+                else:
+                    df.to_csv(os.path.join(STOCK_DATA_DIR, f"{ticker}.csv"))
                 success += 1
                 if "new bar(s)" in note:
                     added_total += int(note.rsplit("+", 1)[1].split(" ")[0])
@@ -102,44 +113,80 @@ def _latest_row(df, today):
 
 def merge_into_dataset(today):
     """Merge each stock's newest indicator row (<= today) into the dataset."""
-    print("Loading original nifty_500_data.csv...")
-    original_df = pd.read_csv(CSV_PATH, index_col=0)
+    use_db = is_db_configured()
+    if use_db:
+        print("Loading stock_fundamentals from PostgreSQL...")
+        original_df = load_fundamentals_df()
+        if original_df is None or original_df.empty:
+            original_df = pd.read_csv(CSV_PATH, index_col=0)
+    else:
+        print("Loading original nifty_500_data.csv...")
+        original_df = pd.read_csv(CSV_PATH, index_col=0)
     original_cols = set(original_df.columns)
     print(f"Original dataset: {len(original_df)} stocks, {len(original_df.columns)} columns\n")
 
-    csv_files = sorted(glob.glob(os.path.join(STOCK_DATA_DIR, "*.csv")))
-    total = len(csv_files)
-
-    if total == 0:
-        print("No CSV files found in stock_data/. Nothing to merge.")
-        return
-
-    print(f"Reading latest values (till {today}) from {total} stock files...\n")
-
-    indicator_rows = []
-    success = 0
-    failed = []
-
-    for i, filepath in enumerate(csv_files, 1):
-        ticker = os.path.basename(filepath).replace(".csv", "")
-        try:
-            df = pd.read_csv(filepath, index_col=0, parse_dates=True)
-            if len(df) > 0:
-                # Take the newest bar on or before the system date
-                latest = _latest_row(df, today)
-                if latest is None:
+    if use_db:
+        tickers = list_price_tickers()
+        total = len(tickers)
+        if total == 0:
+            print("No price data found in PostgreSQL stock_prices. Nothing to merge.")
+            return
+        print(f"Reading latest values (till {today}) from PostgreSQL for {total} stocks...\n")
+        indicator_rows = []
+        success = 0
+        failed = []
+        for i, ticker in enumerate(tickers, 1):
+            try:
+                df = load_stock_prices_df(ticker)
+                if df is not None and len(df) > 0:
+                    latest = _latest_row(df, today)
+                    if latest is None:
+                        failed.append(ticker)
+                        continue
+                    latest["Ticker"] = ticker
+                    indicator_rows.append(latest)
+                    success += 1
+                    if i % 100 == 0:
+                        print(f"  Read {i}/{total} stocks...")
+                else:
                     failed.append(ticker)
-                    continue
-                latest["Ticker"] = ticker
-                indicator_rows.append(latest)
-                success += 1
-                if i % 100 == 0:
-                    print(f"  Read {i}/{total} files...")
-            else:
+            except Exception as e:
                 failed.append(ticker)
-        except Exception as e:
-            failed.append(ticker)
-            print(f"  Error reading {ticker}: {e}")
+                print(f"  Error reading {ticker}: {e}")
+    else:
+        csv_files = sorted(glob.glob(os.path.join(STOCK_DATA_DIR, "*.csv")))
+        total = len(csv_files)
+
+        if total == 0:
+            print("No CSV files found in stock_data/. Nothing to merge.")
+            return
+
+        print(f"Reading latest values (till {today}) from {total} stock files...\n")
+
+        indicator_rows = []
+        success = 0
+        failed = []
+
+        for i, filepath in enumerate(csv_files, 1):
+            ticker = os.path.basename(filepath).replace(".csv", "")
+            try:
+                df = pd.read_csv(filepath, index_col=0, parse_dates=True)
+                if len(df) > 0:
+                    # Take the newest bar on or before the system date
+                    latest = _latest_row(df, today)
+                    if latest is None:
+                        failed.append(ticker)
+                        continue
+                    latest["Ticker"] = ticker
+                    indicator_rows.append(latest)
+                    success += 1
+                    if i % 100 == 0:
+                        print(f"  Read {i}/{total} files...")
+                else:
+                    failed.append(ticker)
+            except Exception as e:
+                failed.append(ticker)
+                print(f"  Error reading {ticker}: {e}")
 
     print(f"Successfully read {success}/{total} files\n")
 
@@ -163,7 +210,10 @@ def merge_into_dataset(today):
 
     # Save updated dataset
     print("Saving updated dataset...")
-    original_df.to_csv(CSV_PATH)
+    if use_db:
+        save_fundamentals_df(original_df)
+    else:
+        original_df.to_csv(CSV_PATH)
 
     print("\n" + "=" * 50)
     print("Dataset merge complete!")
@@ -178,16 +228,19 @@ def merge_into_dataset(today):
 
 
 def rebuild_snapshot():
-    """Rebuild latest_snapshot.csv from the fresh fundamentals + technicals."""
-    print("Rebuilding latest_snapshot.csv...")
+    """Rebuild stock_snapshot (or latest_snapshot.csv) from fresh fundamentals + technicals."""
+    print("Rebuilding snapshot...")
     df = build_snapshot()
-    size_mb = os.path.getsize(SNAPSHOT_PATH) / (1024 * 1024)
     as_of_vals = df["As_of"].astype(str) if "As_of" in df.columns else []
     as_of = sorted({a for a in as_of_vals if a})
-    print(f"Snapshot written: {SNAPSHOT_PATH}")
+    if is_db_configured():
+        print("Snapshot written to PostgreSQL table: stock_snapshot")
+    else:
+        size_mb = os.path.getsize(SNAPSHOT_PATH) / (1024 * 1024)
+        print(f"Snapshot written: {SNAPSHOT_PATH}")
+        print(f"  Size: {size_mb:.2f} MB")
     print(f"  Rows: {len(df)}")
     print(f"  Columns: {len(df.columns)}")
-    print(f"  Size: {size_mb:.2f} MB")
     print(f"  As_of range: {as_of[0] if as_of else 'n/a'} .. {as_of[-1] if as_of else 'n/a'}")
     print()
 

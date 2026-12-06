@@ -15,6 +15,13 @@ import time
 import pandas as pd
 import yfinance as yf
 
+from tools.db import (
+    get_ticker_list_db,
+    is_db_configured,
+    load_stock_prices_df,
+    save_stock_prices_df,
+)
+
 # Paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(BASE_DIR, "nifty_500_data.csv")
@@ -26,7 +33,11 @@ BASE_COLS = ["Open", "High", "Low", "Close", "Volume", "Dividends", "Stock Split
 
 
 def get_ticker_list():
-    """Read tickers from the main dataset."""
+    """Read tickers from PostgreSQL (or nifty_500_data.csv fallback)."""
+    if is_db_configured():
+        tickers = get_ticker_list_db()
+        if tickers:
+            return tickers
     df = pd.read_csv(CSV_PATH, index_col=0)
     return sorted(df.index.tolist())
 
@@ -77,15 +88,23 @@ def download_stock(ticker, interval="1d", end=None):
     full_refresh = os.environ.get("FULL_REFRESH", "0") == "1"
 
     old = None
-    if os.path.exists(filepath) and not full_refresh:
-        try:
-            candidate = pd.read_csv(filepath, index_col=0, parse_dates=True)
-            if len(candidate) > 0:
-                if not isinstance(candidate.index, pd.DatetimeIndex):
-                    candidate.index = pd.to_datetime(candidate.index)
-                old = candidate
-        except Exception:
-            old = None  # unreadable/corrupt file -> backfill from scratch
+    if not full_refresh:
+        if is_db_configured():
+            try:
+                candidate = load_stock_prices_df(ticker)
+                if candidate is not None and len(candidate) > 0:
+                    old = candidate
+            except Exception:
+                old = None
+        elif os.path.exists(filepath):
+            try:
+                candidate = pd.read_csv(filepath, index_col=0, parse_dates=True)
+                if len(candidate) > 0:
+                    if not isinstance(candidate.index, pd.DatetimeIndex):
+                        candidate.index = pd.to_datetime(candidate.index)
+                    old = candidate
+            except Exception:
+                old = None  # unreadable/corrupt file -> backfill from scratch
 
     stock = yf.Ticker(ticker)
 
@@ -160,8 +179,11 @@ def main():
         try:
             df, note = download_stock(ticker)
             if df is not None and len(df) > 0:
-                filepath = os.path.join(STOCK_DATA_DIR, f"{ticker}.csv")
-                df.to_csv(filepath)
+                if is_db_configured():
+                    save_stock_prices_df(ticker, df)
+                else:
+                    filepath = os.path.join(STOCK_DATA_DIR, f"{ticker}.csv")
+                    df.to_csv(filepath)
                 success += 1
                 if "new bar(s)" in note:
                     added_total += int(note.rsplit("+", 1)[1].split(" ")[0])

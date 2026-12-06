@@ -14,17 +14,21 @@ when the snapshot file is missing.
 import os
 
 from tools.base import SNAPSHOT_PATH, build_snapshot
+from tools.db import is_db_configured
 
 
 def main():
     df = build_snapshot()
-    size_mb = os.path.getsize(SNAPSHOT_PATH) / (1024 * 1024)
     as_of_vals = df["As_of"].astype(str) if "As_of" in df.columns else []
     as_of = sorted({a for a in as_of_vals if a})
-    print(f"Snapshot written: {SNAPSHOT_PATH}")
+    if is_db_configured():
+        print("Snapshot written to PostgreSQL table: stock_snapshot")
+    else:
+        size_mb = os.path.getsize(SNAPSHOT_PATH) / (1024 * 1024)
+        print(f"Snapshot written: {SNAPSHOT_PATH}")
+        print(f"  Size: {size_mb:.2f} MB")
     print(f"  Rows: {len(df)}")
     print(f"  Columns: {len(df.columns)}")
-    print(f"  Size: {size_mb:.2f} MB")
     print(f"  As_of range: {as_of[0] if as_of else 'n/a'} .. {as_of[-1] if as_of else 'n/a'}")
 
 

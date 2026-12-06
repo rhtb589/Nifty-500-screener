@@ -30,6 +30,7 @@ ANALYSIS_LIST = [{"id": 0, "name": "Market Pulse & Screener"}]
 ANALYSIS_LIST.extend({"id": k, "name": v[0]} for k, v in sorted(ANALYSIS_MAP.items()) if k != 11)
 ANALYSIS_LIST.append({"id": 15, "name": "Quant Dashboard"})
 ANALYSIS_LIST.append({"id": 16, "name": "Stat-Arb Lab"})
+ANALYSIS_LIST.append({"id": 17, "name": "Financial News & Signals"})
 ANALYSIS_LIST.append({"id": 12, "name": "Cash Flow Statement"})
 ANALYSIS_LIST.append({"id": 13, "name": "Balance Sheet"})
 ANALYSIS_LIST.append({"id": 14, "name": "Income Statement"})

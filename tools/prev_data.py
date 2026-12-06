@@ -3,6 +3,8 @@ from typing import Any, Dict, Union
 import pandas as pd
 from langchain_core.tools import tool
 
+from .db import is_db_configured, load_latest_stock_price_row
+
 # Resolve directory once at module level
 CURRENT_DIR = Path(__file__).resolve().parent
 STOCK_DATA_DIR = CURRENT_DIR.parent / "stock_data"
@@ -10,10 +12,25 @@ STOCK_DATA_DIR = CURRENT_DIR.parent / "stock_data"
 
 def _fetch_prev_data(ticker: str) -> Union[Dict[str, Any], str]:
     """Helper function to load the previous day's row with native Python types."""
-    # Strip whitespace and normalize ticker
-    ticker = ticker.strip()
+    ticker = ticker.strip().upper()
 
-    # Support passing both 'YESBANK' and 'YESBANK.NS'
+    if is_db_configured():
+        raw = load_latest_stock_price_row(ticker)
+        if raw is None and not ticker.endswith(".NS"):
+            raw = load_latest_stock_price_row(f"{ticker}.NS")
+        if raw is None:
+            return f"Error: Data for ticker '{ticker}' does not exist in PostgreSQL stock_prices."
+        result: Dict[str, Any] = {}
+        for col, val in raw.items():
+            if pd.isna(val):
+                result[str(col)] = None
+            elif hasattr(val, "item"):
+                result[str(col)] = val.item()
+            else:
+                result[str(col)] = val
+        return result
+
+    # CSV fallback when PostgreSQL is not configured
     file_path = STOCK_DATA_DIR / f"{ticker}.csv"
     if not file_path.exists():
         file_path = STOCK_DATA_DIR / f"{ticker}.NS.csv"

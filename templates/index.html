@@ -35,7 +35,7 @@
     <li class="analysis-item{% if a.id == 0 %} active{% endif %}" data-id="{{ a.id }}" onclick="selectAnalysis({{ a.id }}, this)">
       <span class="num">{{ loop.index }}</span>
       <span>{{ a.name }}</span>
-      {% if a.id in [12, 13, 14, 15, 16] %}<span class="ext-badge">&#8599;</span>{% endif %}
+      {% if a.id in [12, 13, 14, 15, 16, 17] %}<span class="ext-badge">&#8599;</span>{% endif %}
     </li>
     {% endfor %}
   </ul>
@@ -59,6 +59,7 @@
         Compare <span class="count-badge" id="compareCount">0</span>
       </button>
       <button type="button" class="top-pill-btn" onclick="jumpToScreener()">Screener</button>
+      <a class="top-pill-btn" href="/news">News &amp; Signals</a>
       <button type="button" class="top-pill-btn" onclick="jumpToChat()">Ask AI</button>
     </div>
   </div>
@@ -646,6 +647,8 @@ function selectAnalysis(id, el) {
     openQuant();
   } else if (id === 16) {
     openStatArb();
+  } else if (id === 17) {
+    openNews();
   } else {
     if (!selectedTicker) {
       showError("Please search or click a stock from the Screener first to run this model.");
@@ -683,6 +686,9 @@ function openQuant() {
 }
 function openStatArb() {
   window.location.href = selectedTicker ? ("/stat_arb/" + encodeURIComponent(selectedTicker)) : "/stat_arb";
+}
+function openNews() {
+  window.location.href = "/news";
 }
 
 /* ---------------- Pick Ticker & Overview ---------------- */
@@ -1612,6 +1618,11 @@ renderWatchlist();
 renderCompareBadge();
 loadMarketPulse();
 runVisualScreener();
+(function () {
+  const params = new URLSearchParams(window.location.search);
+  const t = params.get("ticker");
+  if (t) pickTicker({ symbol: t });
+})();
 </script>
 </body>
 </html>

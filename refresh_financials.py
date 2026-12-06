@@ -29,6 +29,13 @@ import time
 import pandas as pd
 import yfinance as yf
 
+from tools.db import (
+    get_ticker_list_db,
+    is_db_configured,
+    save_statement_df,
+    statement_max_period,
+)
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(BASE_DIR, "nifty_500_data.csv")
 DATA_DIR = os.path.join(BASE_DIR, "data")
@@ -52,6 +59,10 @@ RETRIES = 3
 
 
 def get_ticker_list():
+    if is_db_configured():
+        tickers = get_ticker_list_db()
+        if tickers:
+            return tickers
     df = pd.read_csv(CSV_PATH, index_col=0)
     return sorted(df.index.tolist())
 
@@ -117,22 +128,37 @@ def refresh(tickers, force=False):
                     ticker_failed.append(attr)
                     continue
 
-                if os.path.exists(path) and os.path.getsize(path) > 0 and not force:
-                    old_max = stored_max_period(path)
+                if is_db_configured():
+                    old_max = statement_max_period(ticker, folder)
                     new_max = pd.to_datetime(df.columns).max()
-                    if old_max is not None and new_max is not None and new_max <= old_max:
-                        status["same"] += 1
-                        continue
-
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                existed = os.path.exists(path) and os.path.getsize(path) > 0
-                df.to_csv(path)
-                if existed:
-                    status["updated"] += 1
-                    updated += 1
+                    if old_max is not None and not force:
+                        if new_max is not None and new_max <= old_max:
+                            status["same"] += 1
+                            continue
+                    save_statement_df(ticker, folder, df)
+                    if old_max is not None:
+                        status["updated"] += 1
+                        updated += 1
+                    else:
+                        status["created"] += 1
+                        created += 1
                 else:
-                    status["created"] += 1
-                    created += 1
+                    if os.path.exists(path) and os.path.getsize(path) > 0 and not force:
+                        old_max = stored_max_period(path)
+                        new_max = pd.to_datetime(df.columns).max()
+                        if old_max is not None and new_max is not None and new_max <= old_max:
+                            status["same"] += 1
+                            continue
+
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    existed = os.path.exists(path) and os.path.getsize(path) > 0
+                    df.to_csv(path)
+                    if existed:
+                        status["updated"] += 1
+                        updated += 1
+                    else:
+                        status["created"] += 1
+                        created += 1
 
             same += status["same"]
             if ticker_failed:

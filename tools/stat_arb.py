@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from .base import STOCK_DATA_DIR, _load_all, resolve_ticker
+from .db import is_db_configured, list_price_tickers, load_close_matrix
 from .quant import _json_safe  # shared NaN -> null sanitizer for jsonify
 
 try:  # statsmodels/scipy are optional so the rest of the app still boots
@@ -117,8 +118,12 @@ def _candidate_tickers(key: str, df: pd.DataFrame) -> tuple[list, str]:
     enough of them, otherwise the wider Nifty 500 universe (capped)."""
     sector = str(df.loc[key].get("sector") or "")
     sector_pool, universe_pool = [], []
+    available = set(list_price_tickers()) if is_db_configured() else None
     for tk in df.index.astype(str):
-        if not os.path.exists(os.path.join(STOCK_DATA_DIR, f"{tk}.csv")):
+        if available is not None:
+            if tk not in available:
+                continue
+        elif not os.path.exists(os.path.join(STOCK_DATA_DIR, f"{tk}.csv")):
             continue
         universe_pool.append(tk)
         if sector and str(df.loc[tk].get("sector") or "") == sector:
@@ -141,6 +146,9 @@ def _price_matrix(tickers: list) -> pd.DataFrame:
     Stocks with fewer than MIN_OBSERVATIONS valid closes are dropped before
     the common-date alignment so one short history cannot truncate everyone.
     """
+    if is_db_configured():
+        return load_close_matrix(tickers, min_observations=MIN_OBSERVATIONS)
+
     frames = {}
     for tk in tickers:
         path = os.path.join(STOCK_DATA_DIR, f"{tk}.csv")

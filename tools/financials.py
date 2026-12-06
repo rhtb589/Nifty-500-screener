@@ -20,6 +20,8 @@ import os
 import numpy as np
 import pandas as pd
 
+from .db import is_db_configured, load_statement_df
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 
@@ -79,20 +81,27 @@ def _f(val) -> float:
 def load_statement(ticker: str, kind: str) -> pd.DataFrame | None:
     """One ticker's statement: line items x periods, newest period first.
 
-    Missing/unreadable files yield None so a partial data/ folder never
-    breaks an analysis run.
+    Reads from PostgreSQL when configured (or data/{kind}/{ticker}.csv
+    fallback). Missing/unreadable statements yield None so a partial dataset
+    never breaks an analysis run.
     """
     key = (ticker, kind)
     if key in _STMT_CACHE:
         return _STMT_CACHE[key]
 
-    path = os.path.join(DATA_DIR, kind, f"{ticker}.csv")
     df = None
-    if os.path.isfile(path):
+    if is_db_configured():
         try:
-            df = pd.read_csv(path, index_col=0)
-        except (OSError, ValueError, pd.errors.ParserError):
+            df = load_statement_df(ticker, kind)
+        except Exception:
             df = None
+    else:
+        path = os.path.join(DATA_DIR, kind, f"{ticker}.csv")
+        if os.path.isfile(path):
+            try:
+                df = pd.read_csv(path, index_col=0)
+            except (OSError, ValueError, pd.errors.ParserError):
+                df = None
 
     if df is not None and len(df):
         df = df[~df.index.duplicated(keep="first")]

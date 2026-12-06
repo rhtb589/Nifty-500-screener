@@ -28,6 +28,19 @@ from tools.quant import build_quant_payload
 from tools.stat_arb import (
     build_pair_payload, build_stat_arb_payload, parse_stat_arb_params,
 )
+from tools.news import (
+    analyze_custom_headline,
+    get_all_recommendations,
+    get_events_filtered,
+    get_news_dashboard_stats,
+    get_news_event,
+    get_recommendation_detail,
+    get_scheduler_status,
+    get_sources_list,
+    initialize_news_service,
+    refresh_news_feeds,
+    update_scheduler_config,
+)
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage, ToolMessage
 
 app = Flask(__name__)
@@ -965,6 +978,113 @@ def api_stat_arb_scan():
         return jsonify({"error": str(e)}), 404
     except Exception as e:
         return jsonify({"error": f"Stat-arb scan failed: {str(e)}"}), 500
+
+
+# ---------------------------------------------------------------------------
+# Financial News, Causal Radar & Bullish Recommendations (/news)
+# ---------------------------------------------------------------------------
+@app.route("/news")
+def news_page():
+    """Dedicated MarketCausal AI News & Bullish Stock Recommendations page."""
+    initialize_news_service()
+    return render_template("news.html")
+
+
+@app.route("/api/news/events")
+def api_news_events():
+    min_impact = request.args.get("min_impact")
+    try:
+        min_imp_int = int(min_impact) if min_impact else None
+    except ValueError:
+        min_imp_int = None
+    return jsonify(get_events_filtered(
+        search=request.args.get("search"),
+        ticker=request.args.get("ticker"),
+        root_cause_cat=request.args.get("root_cause_cat"),
+        sentiment=request.args.get("sentiment"),
+        min_impact=min_imp_int,
+        source=request.args.get("source"),
+        sector=request.args.get("sector"),
+        region=request.args.get("region", "INDIA"),
+        time_window=request.args.get("time_window", "current_and_past_week"),
+    ))
+
+
+@app.route("/api/news/events/<event_id>")
+def api_news_event_detail(event_id):
+    evt = get_news_event(event_id)
+    if not evt:
+        return jsonify({"error": "Market event not found"}), 404
+    return jsonify(evt)
+
+
+@app.route("/api/news/refresh", methods=["POST"])
+def api_news_refresh():
+    return jsonify(refresh_news_feeds())
+
+
+@app.route("/api/news/schedule/status")
+def api_news_schedule_status():
+    return jsonify(get_scheduler_status())
+
+
+@app.route("/api/news/schedule/configure", methods=["POST"])
+def api_news_schedule_configure():
+    data = request.get_json(silent=True) or {}
+    mode = str(data.get("mode") or "daily_8am").strip()
+    try:
+        interval_minutes = int(data.get("interval_minutes") or 30)
+    except (TypeError, ValueError):
+        interval_minutes = 30
+    return jsonify(update_scheduler_config(mode, interval_minutes))
+
+
+@app.route("/api/news/analyze-custom", methods=["POST"])
+def api_news_analyze_custom():
+    data = request.get_json(silent=True) or {}
+    text = str(data.get("text") or "")
+    title = data.get("title")
+    source = data.get("source")
+    try:
+        return jsonify(analyze_custom_headline(text, title=title, source=source))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Custom headline analysis failed: {str(e)}"}), 500
+
+
+@app.route("/api/news/stats")
+def api_news_stats():
+    return jsonify(get_news_dashboard_stats(
+        time_window=request.args.get("time_window", "current_and_past_week"),
+        region=request.args.get("region", "INDIA"),
+    ))
+
+
+@app.route("/api/news/sources")
+def api_news_sources():
+    return jsonify(get_sources_list())
+
+
+@app.route("/api/news/recommendations")
+@app.route("/api/technical/bullish")
+def api_news_recommendations():
+    try:
+        min_score = float(request.args.get("min_score", "6.5"))
+    except ValueError:
+        min_score = 6.5
+    sector = request.args.get("sector")
+    refresh = str(request.args.get("refresh", "false")).lower() in ("1", "true", "yes")
+    return jsonify(get_all_recommendations(min_score=min_score, sector=sector, refresh=refresh))
+
+
+@app.route("/api/news/recommendations/<ticker>")
+@app.route("/api/technical/scrip/<ticker>")
+def api_news_recommendation_detail(ticker):
+    detail = get_recommendation_detail(ticker)
+    if not detail:
+        return jsonify({"error": f"Recommendation for ticker '{ticker}' not found"}), 404
+    return jsonify(detail)
 
 
 @app.route("/api/reload", methods=["POST"])

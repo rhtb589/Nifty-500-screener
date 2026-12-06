@@ -1,27 +1,52 @@
-# NIFTY 500 Screener
+# NIFTY 500 Screener + MarketCausal News + PostgreSQL
 #
 #   docker compose up --build -d
 #   open http://localhost:5000
 #
-# Data files are bind-mounted so the in-container daily pipeline
-# (scheduler.py, 17:05 IST Mon-Fri by default) persists updates to the host
-# and they survive container recreation.
+# PostgreSQL persists stock fundamentals, OHLCV + technical indicators,
+# snapshots, financial statements, and causal news events in the `pgdata` volume.
+# On first boot, empty tables are automatically seeded from the CSV files.
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nifty-500-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-nifty500_screener}
+      TZ: Asia/Kolkata
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-nifty500_screener}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
   screener:
     build: .
     image: nifty-500-screener:latest
     container_name: nifty-500-screener
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "5000:5000"
     env_file:
-      - .env # GOOGLE_API_KEY etc. — never baked into the image
+      - .env # GOOGLE_API_KEY, DATABASE_URL etc. — never baked into the image
     environment:
       TZ: Asia/Kolkata
       FLASK_HOST: 0.0.0.0
       FLASK_DEBUG: "0"
       PORT: "5000"
+      DATABASE_URL: ${DOCKER_DATABASE_URL:-postgresql+psycopg://postgres:postgres@postgres:5432/nifty500_screener}
+      PG_AUTO_SEED: "1"
       ENABLE_DAILY_UPDATE: "1" # set "0" to disable the in-container scheduler
+      ENABLE_NEWS_SCHEDULER: "1"
       UPDATE_TIME: "17:05" # 24h, in TZ above (after 15:30 IST market close)
       UPDATE_DAYS: "mon-fri" # or "daily"
       # RUN_ON_BOOT: "1" # uncomment to refresh data immediately on start
@@ -40,3 +65,6 @@ services:
       # as a fallback. If you recreate .env, run `docker compose down && up -d`.
       - ./.env:/app/.env:ro
     restart: unless-stopped
+
+volumes:
+  pgdata:

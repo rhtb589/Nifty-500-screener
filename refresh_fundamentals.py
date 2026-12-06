@@ -14,6 +14,8 @@ import time
 import pandas as pd
 import yfinance as yf
 
+from tools.db import is_db_configured, load_fundamentals_df, save_fundamentals_df
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(BASE_DIR, "nifty_500_data.csv")
 
@@ -24,7 +26,13 @@ PAUSE_SECONDS = 3.0
 
 
 def refresh() -> None:
-    df = pd.read_csv(CSV_PATH, index_col=0)
+    use_db = is_db_configured()
+    if use_db:
+        df = load_fundamentals_df()
+        if df is None or df.empty:
+            df = pd.read_csv(CSV_PATH, index_col=0)
+    else:
+        df = pd.read_csv(CSV_PATH, index_col=0)
     df.index.name = "Ticker"
     cols = list(df.columns)
     numeric_cols = {
@@ -79,7 +87,12 @@ def refresh() -> None:
     for c in numeric_cols:
         df[c] = pd.to_numeric(df[c], errors="coerce")
 
-    df.to_csv(CSV_PATH)
+    if use_db:
+        save_fundamentals_df(df)
+        dest = "PostgreSQL table: stock_fundamentals"
+    else:
+        df.to_csv(CSV_PATH)
+        dest = CSV_PATH
 
     print(f"\n{'=' * 50}")
     print(f"Fundamentals refresh complete")
@@ -88,7 +101,7 @@ def refresh() -> None:
         print(f"  No data returned ({len(no_info)}): {', '.join(no_info[:20])}")
     if failed:
         print(f"  Failed - kept previous values ({len(failed)}): {', '.join(failed[:20])}")
-    print(f"  Written: {CSV_PATH}")
+    print(f"  Written: {dest}")
 
 
 if __name__ == "__main__":

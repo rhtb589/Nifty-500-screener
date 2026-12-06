@@ -9,6 +9,13 @@ import pandas as pd
 import numpy as np
 import pandas_ta as ta
 
+from tools.db import (
+    is_db_configured,
+    list_price_tickers,
+    load_stock_prices_df,
+    save_stock_prices_df,
+)
+
 STOCK_DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "stock_data")
 
 # Columns every stock file must start from; everything else is a previously
@@ -332,15 +339,10 @@ def compute_qoq_growth(df):
     return df
 
 
-def process_stock(filepath):
-    """Process a single stock CSV with all indicators."""
-    try:
-        df = pd.read_csv(filepath, index_col=0, parse_dates=True)
-    except Exception as e:
-        return None, f"Read error: {e}"
-
-    if len(df) < 50:
-        return None, f"Insufficient data ({len(df)} rows)"
+def _process_df(df):
+    """Compute all technical indicators on a price DataFrame."""
+    if df is None or len(df) < 50:
+        return None, f"Insufficient data ({0 if df is None else len(df)} rows)"
 
     # Ensure numeric columns
     for col in ["Open", "High", "Low", "Close", "Volume"]:
@@ -351,8 +353,7 @@ def process_stock(filepath):
     df = df.dropna(how="all")
 
     # Strip previously computed indicators first: re-running on an already
-    # enriched file (e.g. left over from a failed download step) would make
-    # pd.concat below append duplicate column names on every pass.
+    # enriched frame would make pd.concat append duplicate column names.
     keep = [c for c in BASE_COLS if c in df.columns]
     if len(keep) != len(df.columns):
         df = df[keep]
@@ -371,30 +372,60 @@ def process_stock(filepath):
     return df, None
 
 
+def process_stock(filepath):
+    """Process a single stock CSV with all indicators."""
+    try:
+        df = pd.read_csv(filepath, index_col=0, parse_dates=True)
+    except Exception as e:
+        return None, f"Read error: {e}"
+    return _process_df(df)
+
+
 def main():
-    csv_files = sorted(glob.glob(os.path.join(STOCK_DATA_DIR, "*.csv")))
-    total = len(csv_files)
+    use_db = is_db_configured()
+    if use_db:
+        tickers = list_price_tickers()
+        total = len(tickers)
+        if total == 0:
+            print("No stocks found in PostgreSQL stock_prices. Run download_data.py or migrate_to_postgres.py first.")
+            return
+        print(f"Computing technical indicators in PostgreSQL for {total} stocks...\n")
+        success = 0
+        failed = []
+        for i, ticker in enumerate(tickers, 1):
+            df = load_stock_prices_df(ticker)
+            result, error = _process_df(df)
+            if result is not None:
+                save_stock_prices_df(ticker, result)
+                success += 1
+                print(f"[{i}/{total}] Processed {ticker} ({len(result.columns)} columns)")
+            else:
+                failed.append(ticker)
+                print(f"[{i}/{total}] Failed {ticker}: {error}")
+    else:
+        csv_files = sorted(glob.glob(os.path.join(STOCK_DATA_DIR, "*.csv")))
+        total = len(csv_files)
 
-    if total == 0:
-        print("No CSV files found in stock_data/. Run download_data.py first.")
-        return
+        if total == 0:
+            print("No CSV files found in stock_data/. Run download_data.py first.")
+            return
 
-    print(f"Computing technical indicators for {total} stocks...\n")
+        print(f"Computing technical indicators for {total} stocks...\n")
 
-    success = 0
-    failed = []
+        success = 0
+        failed = []
 
-    for i, filepath in enumerate(csv_files, 1):
-        ticker = os.path.basename(filepath).replace(".csv", "")
-        result, error = process_stock(filepath)
+        for i, filepath in enumerate(csv_files, 1):
+            ticker = os.path.basename(filepath).replace(".csv", "")
+            result, error = process_stock(filepath)
 
-        if result is not None:
-            result.to_csv(filepath)
-            success += 1
-            print(f"[{i}/{total}] Processed {ticker} ({len(result.columns)} columns)")
-        else:
-            failed.append(ticker)
-            print(f"[{i}/{total}] Failed {ticker}: {error}")
+            if result is not None:
+                result.to_csv(filepath)
+                success += 1
+                print(f"[{i}/{total}] Processed {ticker} ({len(result.columns)} columns)")
+            else:
+                failed.append(ticker)
+                print(f"[{i}/{total}] Failed {ticker}: {error}")
 
     print(f"\n{'='*50}")
     print(f"Processing complete: {success}/{total} stocks")
