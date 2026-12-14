@@ -25,12 +25,13 @@ class NewsScheduler:
         self.target_hour = 8
         self.target_minute = 0
         self.is_active = True
-        self.last_refresh_time: Optional[datetime] = datetime.now(IST)
+        self.last_refresh_time: Optional[datetime] = None
         self._load_persisted_state()
         self.next_refresh_time: datetime = self._calculate_next_refresh()
         self.is_running = False
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
+        self._refresh_lock = threading.Lock()
 
     def _load_persisted_state(self) -> None:
         try:
@@ -84,19 +85,43 @@ class NewsScheduler:
             self.next_refresh_time = self._calculate_next_refresh()
         self._persist_state()
 
-    def trigger_immediate_refresh(self) -> Dict[str, Any]:
-        result: Dict[str, Any] = {}
-        if self.refresh_callback:
-            try:
-                result = self.refresh_callback()
-            except Exception as e:
-                result = {"status": "error", "error": str(e)}
-
+    def is_refresh_due(self) -> bool:
+        """Return True if no refresh has occurred yet or the configured window is overdue."""
         with self._lock:
-            self.last_refresh_time = datetime.now(IST)
-            self.next_refresh_time = self._calculate_next_refresh()
-        self._persist_state()
-        return result
+            if not self.is_active:
+                return False
+            if self.last_refresh_time is None:
+                return True
+            now = datetime.now(IST)
+            if self.mode == "daily_8am":
+                today_target = now.replace(
+                    hour=self.target_hour, minute=self.target_minute, second=0, microsecond=0
+                )
+                if now >= today_target and self.last_refresh_time < today_target:
+                    return True
+                return (now - self.last_refresh_time) >= timedelta(hours=24)
+            if self.mode.startswith("interval_"):
+                try:
+                    mins = int(self.mode.split("_")[1].replace("m", ""))
+                except Exception:
+                    mins = self.interval_minutes
+                return now >= (self.last_refresh_time + timedelta(minutes=mins))
+            return now >= (self.last_refresh_time + timedelta(minutes=30))
+
+    def trigger_immediate_refresh(self) -> Dict[str, Any]:
+        with self._refresh_lock:
+            result: Dict[str, Any] = {}
+            if self.refresh_callback:
+                try:
+                    result = self.refresh_callback()
+                except Exception as e:
+                    result = {"status": "error", "error": str(e)}
+
+            with self._lock:
+                self.last_refresh_time = datetime.now(IST)
+                self.next_refresh_time = self._calculate_next_refresh()
+            self._persist_state()
+            return result
 
     def get_status(self) -> Dict[str, Any]:
         with self._lock:
@@ -127,7 +152,7 @@ class NewsScheduler:
                 "last_refresh_formatted": (
                     self.last_refresh_time.strftime("%d %b, %I:%M %p IST")
                     if self.last_refresh_time
-                    else "Just now"
+                    else "Never"
                 ),
                 "next_refresh_iso": self.next_refresh_time.isoformat(),
                 "next_refresh_formatted": self.next_refresh_time.strftime("%d %b, %I:%M %p IST"),

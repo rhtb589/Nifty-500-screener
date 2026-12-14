@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import threading
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from tools.db import (
@@ -14,7 +15,7 @@ from tools.db import (
 )
 
 from .causal_engine import process_raw_article_into_event
-from .date_utils import format_time_window_label, is_within_current_and_past_week
+from .date_utils import format_time_window_label, is_within_current_and_past_week, parse_news_datetime
 from .models import MarketEvent, SentimentDirection
 from .news_fetcher import fetch_all_feeds
 from .scheduler import NewsScheduler
@@ -74,12 +75,28 @@ def execute_feed_refresh() -> Dict[str, Any]:
 
 
 def initialize_news_service(start_scheduler: bool = True) -> None:
-    """Ensure seed events exist and start the automated news scheduler once."""
+    """Ensure news events are loaded, refresh overdue feeds, and start scheduler once."""
     global _SCHEDULER, _INITIALIZED
     with _INIT_LOCK:
         if not _INITIALIZED:
-            _load_events_map()
+            existing = _load_events_map()
             _SCHEDULER = NewsScheduler(refresh_callback=execute_feed_refresh)
+            current_week_count = sum(
+                1 for e in existing.values() if is_within_current_and_past_week(e.get("published_at"))
+            )
+            should_refresh = (
+                start_scheduler
+                and os.environ.get("DISABLE_BOOT_NEWS_REFRESH", "0") != "1"
+                and (current_week_count == 0 or _SCHEDULER.is_refresh_due())
+            )
+            if should_refresh:
+                if current_week_count == 0:
+                    _SCHEDULER.trigger_immediate_refresh()
+                else:
+                    threading.Thread(
+                        target=_SCHEDULER.trigger_immediate_refresh,
+                        daemon=True,
+                    ).start()
             if start_scheduler and os.environ.get("ENABLE_NEWS_SCHEDULER", "1") == "1":
                 _SCHEDULER.start()
             _INITIALIZED = True
@@ -105,7 +122,11 @@ def get_events_filtered(
 ) -> Dict[str, Any]:
     initialize_news_service()
     results = list(_load_events_map().values())
-    results.sort(key=lambda x: x.get("published_at") or "", reverse=True)
+    _epoch_min = datetime.min.replace(tzinfo=timezone.utc)
+    results.sort(
+        key=lambda x: parse_news_datetime(x.get("published_at")) or _epoch_min,
+        reverse=True,
+    )
 
     if time_window != "all":
         results = [e for e in results if is_within_current_and_past_week(e.get("published_at"))]
@@ -211,7 +232,7 @@ def analyze_custom_headline(
         "summary": clean_text,
         "source_name": source or "Custom Indian Market Analysis",
         "source_url": "#",
-        "published_at": "Just now",
+        "published_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "category": "Indian Equities",
         "region": "INDIA",
         "raw_snippet": clean_text[:300],

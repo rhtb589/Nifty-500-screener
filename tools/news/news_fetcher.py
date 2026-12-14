@@ -9,8 +9,16 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from .date_utils import is_within_current_and_past_week
+from .date_utils import is_within_current_and_past_week, parse_news_datetime
 from .sources import FREE_FINANCIAL_SOURCES
+
+
+def _normalize_published_iso(pub_date: str) -> str:
+    """Normalize feed timestamps to UTC ISO-8601 for chronological sorting and UI formatting."""
+    dt = parse_news_datetime(pub_date)
+    if dt is not None:
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -59,7 +67,7 @@ def parse_rss_xml(xml_content: bytes, source: Dict[str, str]) -> List[Dict[str, 
                     "summary": clean_desc or clean_t,
                     "source_name": source["name"],
                     "source_url": link,
-                    "published_at": pub_date,
+                    "published_at": _normalize_published_iso(pub_date),
                     "category": source.get("category", "General"),
                     "region": source.get("region", "GLOBAL"),
                     "raw_snippet": clean_desc[:350] if clean_desc else clean_t,
@@ -104,7 +112,7 @@ def parse_rss_xml(xml_content: bytes, source: Dict[str, str]) -> List[Dict[str, 
                 "summary": clean_desc or clean_t,
                 "source_name": source["name"],
                 "source_url": link,
-                "published_at": pub_date,
+                "published_at": _normalize_published_iso(pub_date),
                 "category": source.get("category", "General"),
                 "region": source.get("region", "GLOBAL"),
                 "raw_snippet": clean_desc[:350] if clean_desc else clean_t,
