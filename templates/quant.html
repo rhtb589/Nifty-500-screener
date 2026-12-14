@@ -150,6 +150,130 @@
     </div>
   </section>
 
+  <section class="q-card" id="qHedgeCard">
+    <div class="q-card-head">
+      <div>
+        <h3>Hedge Analysis — <span id="qHedgePairLabel">{{ ticker }} vs Compatible Stock</span></h3>
+        <p>Head-to-head Long/Short beta hedge &amp; Long+Long diversification against Nifty 500 stocks</p>
+      </div>
+      <div class="q-hedge-bar" style="margin-bottom:0">
+        <select id="qHedgeSelect" class="q-select" aria-label="Comparison Stock"></select>
+        <button type="button" class="q-btn q-btn-primary" onclick="runSelectedHedge()">Analyze Hedge</button>
+      </div>
+    </div>
+
+    <div id="qHedgeError" class="q-error" style="display:none;margin-bottom:12px"></div>
+    <div id="qHedgeLoading" class="q-note" style="padding:10px 0">Scanning Nifty 500 history and computing hedge metrics&hellip;</div>
+
+    <div id="qHedgeBody" style="display:none">
+      <div class="q-verdict" id="qHedgeVerdict"></div>
+      <div class="q-kpi-grid" id="qHedgeKpis" style="margin-bottom:16px"></div>
+
+      <div class="q-table-wrap" style="margin-bottom:18px">
+        <table class="q-table">
+          <thead>
+            <tr>
+              <th scope="col" class="q-th-label">Portfolio / Posture</th>
+              <th scope="col">Ann. Return</th>
+              <th scope="col">Ann. Volatility</th>
+              <th scope="col">Sharpe</th>
+              <th scope="col">Sortino</th>
+              <th scope="col">Max Drawdown</th>
+              <th scope="col">Daily VaR (95%)</th>
+            </tr>
+          </thead>
+          <tbody id="qHedgeCmpBody"></tbody>
+        </table>
+      </div>
+
+      <div class="q-charts">
+        <div class="q-card" style="padding:14px">
+          <div class="q-card-head">
+            <div>
+              <h3>Hedged Equity Curve (Base 100)</h3>
+              <p>Standalone stocks vs Min-Variance Blend &amp; Beta-Neutral L/S</p>
+            </div>
+            <span class="q-tag" id="qHedgeRangeTag"></span>
+          </div>
+          <div class="q-chart" id="qHedgeEquityChart"></div>
+        </div>
+        <div class="q-card" style="padding:14px">
+          <div class="q-card-head">
+            <div>
+              <h3>Drawdown &amp; Rolling Hedge Stability</h3>
+              <p>Underwater drawdown protection &amp; 60-day rolling correlation</p>
+            </div>
+            <span class="q-tag">60D rolling</span>
+          </div>
+          <div class="q-chart" id="qHedgeDdChart"></div>
+        </div>
+      </div>
+      <div class="q-card" style="padding:14px;margin-top:16px">
+        <div class="q-card-head">
+          <div>
+            <h3>60-Day Rolling Correlation &amp; Log-Spread Z-Score</h3>
+            <p>Tracks correlation drift and mean-reversion spread bands (&plusmn;2&sigma;)</p>
+          </div>
+          <span class="q-tag" id="qHedgeZTag"></span>
+        </div>
+        <div class="q-chart" id="qHedgeRollChart" style="height:260px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="q-card" id="qSectorHedgeCard">
+    <div class="q-table-head">
+      <div>
+        <h3>Sector-Wise Hedge Compatible Stocks</h3>
+        <p>Every Nifty 500 sector ranked by hedge compatibility against <b id="qSecTarget">{{ ticker }}</b> — click any sector card to filter</p>
+      </div>
+      <div class="q-tabs" id="qHedgeModeTabs">
+        <button type="button" class="q-tab active" data-mode="all" onclick="setHedgeMode('all')">Best Overall</button>
+        <button type="button" class="q-tab" data-mode="diversification" onclick="setHedgeMode('diversification')">Downside / Diversification</button>
+        <button type="button" class="q-tab" data-mode="pair" onclick="setHedgeMode('pair')">Long/Short Beta Hedge</button>
+      </div>
+    </div>
+
+    <div class="q-sector-grid" id="qSectorGrid"></div>
+
+    <div class="q-table-head" style="margin-top:6px">
+      <div class="q-hedge-bar" style="margin-bottom:0">
+        <label class="q-note" for="qSecFilter">Sector:</label>
+        <select id="qSecFilter" class="q-select" onchange="setHedgeSector(this.value)">
+          <option value="ALL">All Sectors</option>
+        </select>
+      </div>
+      <div class="q-table-controls">
+        <input type="text" id="qHedgeSearch" placeholder="Filter ticker or company&hellip;" oninput="renderHedgeCandidates()">
+        <button type="button" class="q-link-btn" onclick="resetHedgeFilters()">All Sectors</button>
+      </div>
+    </div>
+
+    <div class="q-table-wrap">
+      <table class="q-table">
+        <thead>
+          <tr>
+            <th scope="col" class="q-th-label">Stock</th>
+            <th scope="col" class="q-th-label">Sector</th>
+            <th scope="col" class="q-th-label">Hedge Fit</th>
+            <th scope="col">Compat. Score</th>
+            <th scope="col">Corr (1Y / 60D)</th>
+            <th scope="col">Downside Corr</th>
+            <th scope="col">Beta (&beta;)</th>
+            <th scope="col">Min-Var Vol &Delta;</th>
+            <th scope="col">L/S Vol &Delta;</th>
+            <th scope="col">Action</th>
+          </tr>
+        </thead>
+        <tbody id="qHedgeCandBody"></tbody>
+      </table>
+    </div>
+    <div class="q-table-foot">
+      <span><b>Diversification</b>: low/negative return &amp; down-day correlation reduces drawdown in Long+Long portfolios. <b>L/S Beta Hedge</b>: high positive correlation &amp; R&sup2; enables market-neutral Short &beta;&middot;B hedges.</span>
+      <span id="qHedgeScanCount"></span>
+    </div>
+  </section>
+
   <section class="q-card q-insights">
     <h3>Key Insights</h3>
     <ul id="qSummary"></ul>
@@ -531,6 +655,320 @@ function exportCSV() {
   URL.revokeObjectURL(link.href);
 }
 
+/* ---------------- hedge analysis & sector compatibility ---------------- */
+
+const hedgeState = {
+  mode: "all",
+  sector: "ALL",
+  scan: null,
+  activeVs: null,
+  compare: null,
+};
+
+function escHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function loadHedgeCandidates(preserveTarget = true) {
+  const url = "/api/quant/" + encodeURIComponent(TICKER) + "/hedge/candidates" +
+    "?mode=" + encodeURIComponent(hedgeState.mode) +
+    "&sector=" + encodeURIComponent(hedgeState.sector) +
+    "&limit=120";
+  try {
+    const resp = await fetch(url);
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error || ("HTTP " + resp.status));
+    hedgeState.scan = data;
+    document.getElementById("qSecTarget").textContent = data.ticker;
+    document.getElementById("qHedgeScanCount").textContent =
+      "Evaluated " + (data.universe_evaluated || 0) + " Nifty 500 stocks across " +
+      ((data.sectors || []).length) + " sectors";
+
+    populateHedgeSelectors(data);
+    renderSectorGrid(data.sector_summary || []);
+    renderHedgeCandidates();
+
+    const firstCand = (data.candidates && data.candidates[0] && data.candidates[0].ticker) || null;
+    if (!preserveTarget || !hedgeState.activeVs) {
+      if (firstCand) {
+        document.getElementById("qHedgeSelect").value = firstCand;
+        await loadHedgeComparison(firstCand);
+      } else {
+        document.getElementById("qHedgeLoading").textContent = "No compatible hedge candidates available.";
+      }
+    }
+  } catch (err) {
+    document.getElementById("qHedgeLoading").style.display = "none";
+    const errBox = document.getElementById("qHedgeError");
+    errBox.textContent = "Hedge scanner error: " + err.message;
+    errBox.style.display = "block";
+  }
+}
+
+function populateHedgeSelectors(data) {
+  const sel = document.getElementById("qHedgeSelect");
+  const prevVs = hedgeState.activeVs || sel.value;
+  const opts = data.ticker_options || [];
+  sel.innerHTML = opts.map(o =>
+    '<option value="' + escHtml(o.ticker) + '">' +
+      escHtml(o.ticker.replace(".NS", "")) + " — " + escHtml(o.name) + " (" + escHtml(o.sector) + ")" +
+    "</option>"
+  ).join("");
+  if (prevVs && opts.some(o => o.ticker === prevVs)) sel.value = prevVs;
+
+  const secSel = document.getElementById("qSecFilter");
+  const sectors = data.sectors || [];
+  secSel.innerHTML = '<option value="ALL">All Sectors (' + sectors.length + ")</option>" +
+    sectors.map(s => '<option value="' + escHtml(s) + '">' + escHtml(s) + "</option>").join("");
+  secSel.value = sectors.includes(hedgeState.sector) ? hedgeState.sector : "ALL";
+}
+
+function renderSectorGrid(sectorSummary) {
+  const grid = document.getElementById("qSectorGrid");
+  if (!sectorSummary.length) {
+    grid.innerHTML = '<div class="q-note">No sector compatibility results available.</div>';
+    return;
+  }
+  grid.innerHTML = sectorSummary.map(s => {
+    const activeCls = hedgeState.sector === s.sector ? " active" : "";
+    const sameTag = s.is_same_sector ? ' <span class="q-chip flat" style="margin-left:4px">Same</span>' : "";
+    const corrStr = (s.avg_corr >= 0 ? "+" : "") + nf(s.avg_corr, 2);
+    const bestVolRed = s.best_type === "L/S Beta Hedge" ? s.best_ls_vol_red_pct : s.best_mvp_vol_red_pct;
+    return '<button type="button" class="q-sector-card' + activeCls + '" onclick="setHedgeSector(\'' + escHtml(s.sector).replace(/'/g, "\\'") + '\')">' +
+      '<div class="q-sec-top">' +
+        '<span class="q-sec-name">' + escHtml(s.sector) + sameTag + "</span>" +
+        '<span class="q-sec-score">' + nf(s.best_score, 1) + "/100</span>" +
+      "</div>" +
+      '<div class="q-sec-meta">' +
+        "<span>" + s.stock_count + " stocks &bull; avg &rho; " + corrStr + "</span>" +
+        "<span>Vol &Delta; -" + nf(bestVolRed, 1) + "%</span>" +
+      "</div>" +
+      '<div class="q-sec-best">Top: ' + escHtml(s.best_ticker.replace(".NS", "")) + " &bull; " + escHtml(s.best_type) + "</div>" +
+    "</button>";
+  }).join("");
+}
+
+function renderHedgeCandidates() {
+  const tbody = document.getElementById("qHedgeCandBody");
+  const scan = hedgeState.scan;
+  if (!scan || !scan.candidates) {
+    tbody.innerHTML = '<tr><td colspan="10" class="q-no-rows">Loading compatible hedge stocks&hellip;</td></tr>';
+    return;
+  }
+  const q = (document.getElementById("qHedgeSearch").value || "").toLowerCase().trim();
+  const rows = scan.candidates.filter(c =>
+    !q || (c.ticker + " " + c.name + " " + c.sector).toLowerCase().includes(q)
+  );
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="q-no-rows">No compatible stocks match your filter.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(c => {
+    const corr1 = (c.corr >= 0 ? "+" : "") + nf(c.corr, 2);
+    const corr60 = (c.corr_60d >= 0 ? "+" : "") + nf(c.corr_60d, 2);
+    const dCorr = (c.downside_corr >= 0 ? "+" : "") + nf(c.downside_corr, 2);
+    const fitTone = c.best_hedge_type === "L/S Beta Hedge" ? "warn" : "good";
+    const sameChip = c.same_sector ? '<span class="q-chip flat">Same</span>' : "";
+    const pctBar = Math.max(0, Math.min(100, Number(c.compatibility_score) || 0)).toFixed(0);
+    return '<tr class="q-row">' +
+      '<td class="q-label"><a class="q-ticker-link" href="/quant/' + encodeURIComponent(c.ticker) + '">' +
+        escHtml(c.ticker.replace(".NS", "")) + "</a><div class=\"q-note\">" + escHtml(c.name) + "</div></td>" +
+      '<td class="q-label" style="min-width:140px">' + escHtml(c.sector) + sameChip + "</td>" +
+      '<td class="q-label" style="min-width:130px"><span class="q-chip ' + fitTone + '" style="margin-left:0">' +
+        escHtml(c.best_hedge_type) + "</span></td>" +
+      '<td><div class="q-pctl" style="min-width:130px"><div class="q-bar"><span style="width:' + pctBar + '%"></span></div>' +
+        '<span class="q-bar-val">' + nf(c.compatibility_score, 1) + "</span></div></td>" +
+      '<td class="q-value">' + corr1 + ' <span class="q-note">/ ' + corr60 + "</span></td>" +
+      '<td class="q-value">' + dCorr + "</td>" +
+      '<td class="q-value">' + nf(c.beta, 2) + "</td>" +
+      '<td class="q-value" style="color:var(--green)">-' + nf(c.mvp_vol_reduction_pct, 1) + "%</td>" +
+      '<td class="q-value" style="color:var(--accent)">-' + nf(c.ls_vol_reduction_pct, 1) + "%</td>" +
+      '<td class="q-value"><button type="button" class="q-action-btn" onclick="selectAndCompare(\'' +
+        escHtml(c.ticker).replace(/'/g, "\\'") + '\')">Compare vs ' + escHtml(TICKER.replace(".NS", "")) + "</button></td>" +
+    "</tr>";
+  }).join("");
+}
+
+function setHedgeMode(mode) {
+  hedgeState.mode = mode;
+  document.querySelectorAll("#qHedgeModeTabs .q-tab").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  });
+  loadHedgeCandidates(true);
+}
+
+function setHedgeSector(sector) {
+  hedgeState.sector = sector || "ALL";
+  loadHedgeCandidates(true);
+}
+
+function resetHedgeFilters() {
+  document.getElementById("qHedgeSearch").value = "";
+  hedgeState.sector = "ALL";
+  loadHedgeCandidates(true);
+}
+
+function runSelectedHedge() {
+  const vsTicker = document.getElementById("qHedgeSelect").value;
+  if (vsTicker) loadHedgeComparison(vsTicker);
+}
+
+function selectAndCompare(vsTicker) {
+  document.getElementById("qHedgeSelect").value = vsTicker;
+  loadHedgeComparison(vsTicker);
+  document.getElementById("qHedgeCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function loadHedgeComparison(vsTicker) {
+  hedgeState.activeVs = vsTicker;
+  const errBox = document.getElementById("qHedgeError");
+  const loadEl = document.getElementById("qHedgeLoading");
+  const bodyEl = document.getElementById("qHedgeBody");
+  errBox.style.display = "none";
+  loadEl.style.display = "block";
+  loadEl.textContent = "Running head-to-head hedge analysis: " + TICKER.replace(".NS", "") + " vs " + vsTicker.replace(".NS", "") + "...";
+
+  try {
+    const resp = await fetch("/api/quant/" + encodeURIComponent(TICKER) + "/hedge/compare?vs=" + encodeURIComponent(vsTicker));
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error || ("HTTP " + resp.status));
+    hedgeState.compare = data;
+    loadEl.style.display = "none";
+    bodyEl.style.display = "block";
+    renderHedgeComparison(data);
+  } catch (err) {
+    loadEl.style.display = "none";
+    errBox.textContent = "Could not compare " + TICKER + " vs " + vsTicker + ": " + err.message;
+    errBox.style.display = "block";
+  }
+}
+
+function renderHedgeComparison(d) {
+  const m = d.metrics || {};
+  const sz = d.sizing || {};
+  const v = d.verdict || {};
+  const aSym = d.stock_a.ticker.replace(".NS", "");
+  const bSym = d.stock_b.ticker.replace(".NS", "");
+
+  document.getElementById("qHedgePairLabel").textContent =
+    aSym + " (" + (d.stock_a.sector || "N/A") + ") vs " + bSym + " (" + (d.stock_b.sector || "N/A") + ")";
+  document.getElementById("qHedgeRangeTag").textContent =
+    (d.common_days || 0) + " common days" + (d.date_range ? " (" + d.date_range[0] + " to " + d.date_range[1] + ")" : "");
+  document.getElementById("qHedgeZTag").textContent =
+    m.current_zscore == null ? "60D rolling corr" : ("Current Spread Z = " + nf(m.current_zscore, 2) +
+      (m.half_life_days != null ? " • Half-life " + nf(m.half_life_days, 1) + "d" : ""));
+
+  document.getElementById("qHedgeVerdict").innerHTML =
+    '<div class="q-verdict-main">' +
+      '<div class="q-verdict-title">' +
+        '<span>' + escHtml(v.title || "Hedge Analysis") + "</span>" +
+        '<span class="q-chip ' + escHtml(v.tone || "flat") + '">' +
+          (d.same_sector ? "Intra-Sector" : "Cross-Sector") + "</span>" +
+      "</div>" +
+      '<p class="q-verdict-detail">' + escHtml(v.detail || "") + "</p>" +
+    "</div>" +
+    '<div class="q-sizing-grid">' +
+      '<div class="q-sizing-box">' +
+        '<div class="s-head">Min-Var Hedge (Long + Long)</div>' +
+        '<div class="s-val">' + nf(m.mvp_weight_a_pct, 1) + "% " + escHtml(aSym) + " + " +
+          nf(m.mvp_weight_b_pct, 1) + "% " + escHtml(bSym) + "</div>" +
+        '<div class="s-sub">Per &#8377;1L: ' + nf(sz.mvp_shares_a, 1) + " " + escHtml(aSym) + " + " +
+          nf(sz.mvp_shares_b, 1) + " " + escHtml(bSym) + "</div>" +
+      "</div>" +
+      '<div class="q-sizing-box">' +
+        '<div class="s-head">Beta-Neutral Hedge (L/S)</div>' +
+        '<div class="s-val">LONG 1.00x ' + escHtml(aSym) + " / " + escHtml(sz.ls_direction_b || "SHORT") + " " +
+          nf(Math.abs(m.beta_ret || 0), 2) + "x " + escHtml(bSym) + "</div>" +
+        '<div class="s-sub">Per &#8377;1L ' + escHtml(aSym) + ": " + nf(sz.ls_shares_a, 1) + " sh vs " +
+          nf(sz.ls_shares_b, 1) + " sh " + escHtml(bSym) + "</div>" +
+      "</div>" +
+    "</div>";
+
+  const corrStr = (m.corr_full >= 0 ? "+" : "") + nf(m.corr_full, 2);
+  const corr60Str = (m.corr_60d >= 0 ? "+" : "") + nf(m.corr_60d, 2);
+  const dCorrStr = m.downside_corr == null ? "—" : ((m.downside_corr >= 0 ? "+" : "") + nf(m.downside_corr, 2));
+  const uCorrStr = m.upside_corr == null ? "—" : ((m.upside_corr >= 0 ? "+" : "") + nf(m.upside_corr, 2));
+
+  document.getElementById("qHedgeKpis").innerHTML = [
+    kpiCard("Return Correlation", corrStr, "60D: " + corr60Str + " • 20D: " + ((m.corr_20d >= 0 ? "+" : "") + nf(m.corr_20d, 2)),
+      m.corr_full <= 0.25 || m.corr_full >= 0.65 ? "good" : "flat"),
+    kpiCard("Downside Stress Corr", dCorrStr, "Upside corr: " + uCorrStr,
+      m.downside_corr != null && m.downside_corr <= 0.15 ? "good" : "flat"),
+    kpiCard("Return Hedge Beta", nf(m.beta_ret, 2) + "x", "R² explained: " + nf(m.r_squared_pct, 1) + "%",
+      m.r_squared_pct >= 35 ? "good" : "flat"),
+    kpiCard("Cointegration (p-val)", m.coint_pvalue == null ? "—" : Number(m.coint_pvalue).toFixed(4),
+      m.is_cointegrated ? "Cointegrated (p < 0.05)" : "Not cointegrated (p ≥ 0.05)",
+      m.is_cointegrated ? "good" : "warn"),
+    kpiCard("Min-Var Vol Reduction", "-" + nf(m.mvp_vol_reduction_pct, 1) + "%",
+      "DD cut: " + (m.mvp_dd_reduction_pct >= 0 ? "-" : "+") + nf(Math.abs(m.mvp_dd_reduction_pct || 0), 1) + "%",
+      m.mvp_vol_reduction_pct >= 15 ? "good" : "flat"),
+    kpiCard("L/S Beta Vol Reduction", "-" + nf(Math.max(0, m.ls_vol_reduction_pct || 0), 1) + "%",
+      "Pair score: " + nf(m.pair_hedge_score, 1) + "/100",
+      m.ls_vol_reduction_pct >= 20 ? "good" : "flat"),
+  ].join("");
+
+  document.getElementById("qHedgeCmpBody").innerHTML = (d.comparison_table || []).map(row =>
+    '<tr class="q-row">' +
+      '<td class="q-label"><b>' + escHtml(row.label) + '</b><div class="q-note">' + escHtml(row.sub || "") + "</div></td>" +
+      '<td class="q-value" style="color:' + ((row.ann_return_pct || 0) >= 0 ? "var(--green)" : "var(--red)") + '">' +
+        spct(row.ann_return_pct, 1) + "</td>" +
+      '<td class="q-value">' + pct(row.ann_vol_pct, 1) + "</td>" +
+      '<td class="q-value">' + (row.sharpe == null ? "—" : nf(row.sharpe, 2)) + "</td>" +
+      '<td class="q-value">' + (row.sortino == null ? "—" : nf(row.sortino, 2)) + "</td>" +
+      '<td class="q-value" style="color:var(--red)">' + pct(row.max_dd_pct, 1) + "</td>" +
+      '<td class="q-value">' + pct(row.var_95_pct, 2) + "</td>" +
+    "</tr>"
+  ).join("");
+
+  renderHedgeCharts(d);
+}
+
+function renderHedgeCharts(d) {
+  if (typeof Plotly === "undefined" || !d.charts) return;
+  const c = d.charts;
+  const aSym = d.stock_a.ticker.replace(".NS", "");
+  const bSym = d.stock_b.ticker.replace(".NS", "");
+
+  const eqLayout = baseLayout(320);
+  eqLayout.yaxis.title = { text: "Base = 100", font: { color: "#666", size: 11 } };
+  Plotly.react("qHedgeEquityChart", [
+    { type: "scatter", mode: "lines", name: aSym + " (Unhedged)", x: c.dates, y: c.norm_a, line: { color: "#e0e0e0", width: 1.8 } },
+    { type: "scatter", mode: "lines", name: bSym + " (Hedge Leg)", x: c.dates, y: c.norm_b, line: { color: "#ffd93d", width: 1.4, dash: "dot" } },
+    { type: "scatter", mode: "lines", name: "Min-Var Hedge (Long+Long)", x: c.dates, y: c.norm_mvp, line: { color: "#6bcb77", width: 2.2 } },
+    { type: "scatter", mode: "lines", name: "Beta-Neutral Hedge (L/S)", x: c.dates, y: c.norm_ls, line: { color: "#00d2ff", width: 2.0 } },
+  ], eqLayout, { displayModeBar: false, responsive: true });
+
+  const ddLayout = baseLayout(320);
+  ddLayout.yaxis.title = { text: "Drawdown %", font: { color: "#666", size: 11 } };
+  Plotly.react("qHedgeDdChart", [
+    { type: "scatter", mode: "lines", name: aSym + " DD", x: c.dates, y: c.dd_a, line: { color: "#ff6b6b", width: 1.6 } },
+    { type: "scatter", mode: "lines", name: "Min-Var Hedge DD", x: c.dates, y: c.dd_mvp, line: { color: "#6bcb77", width: 2.0 }, fill: "tozeroy", fillcolor: "rgba(107,203,119,0.12)" },
+    { type: "scatter", mode: "lines", name: "Beta-Neutral DD", x: c.dates, y: c.dd_ls, line: { color: "#00d2ff", width: 1.6 } },
+  ], ddLayout, { displayModeBar: false, responsive: true });
+
+  const rLayout = baseLayout(260);
+  rLayout.yaxis.title = { text: "60D Corr", font: { color: "#00d2ff", size: 11 } };
+  rLayout.yaxis.range = [-1, 1];
+  const rollTraces = [
+    { type: "scatter", mode: "lines", name: "60D Return Corr", x: c.dates, y: c.rolling_corr_60d, line: { color: "#00d2ff", width: 2.0 } },
+  ];
+  if (has(c.spread_zscore)) {
+    rLayout.yaxis2 = {
+      title: { text: "Spread Z-Score", font: { color: "#7a5cff", size: 11 } },
+      overlaying: "y", side: "right", gridcolor: "rgba(0,0,0,0)", tickfont: { color: "#aaa", size: 11 }
+    };
+    rollTraces.push({
+      type: "scatter", mode: "lines", name: "Log-Spread Z-Score", x: c.dates, y: c.spread_zscore,
+      yaxis: "y2", line: { color: "#7a5cff", width: 1.5, dash: "dot" }
+    });
+  }
+  Plotly.react("qHedgeRollChart", rollTraces, rLayout, { displayModeBar: false, responsive: true });
+}
+
 /* ---------------- boot ---------------- */
 
 async function load() {
@@ -546,6 +984,7 @@ async function load() {
     renderSummary();
     renderCharts();
     initIndicatorExplorer();
+    loadHedgeCandidates(false);
   } catch (err) {
     showError("Could not load the quantitative analysis: " + err.message);
   }

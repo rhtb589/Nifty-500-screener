@@ -587,6 +587,30 @@ def load_close_matrix(tickers: list[str], min_observations: int = 120) -> pd.Dat
     return wide[valid_cols].sort_index()
 
 
+def load_all_close_matrix(min_observations: int = 120) -> pd.DataFrame:
+    """Load wide Close price matrix across all stocks in PostgreSQL in one scan."""
+    init_schema()
+    engine = get_engine()
+    sql = text("""
+        SELECT ticker, (trade_date AT TIME ZONE 'Asia/Kolkata')::date AS dt, close
+        FROM stock_prices
+        WHERE close IS NOT NULL AND close > 0
+    """)
+    with engine.connect() as conn:
+        rows = conn.execute(sql).fetchall()
+    if not rows:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(rows, columns=["ticker", "dt", "close"])
+    df["dt"] = pd.to_datetime(df["dt"])
+    wide = df.pivot_table(index="dt", columns="ticker", values="close", aggfunc="last")
+    counts = wide.notna().sum(axis=0)
+    valid_cols = counts[counts >= min_observations].index.tolist()
+    if not valid_cols:
+        return pd.DataFrame()
+    return wide[valid_cols].sort_index()
+
+
 def list_price_tickers() -> list[str]:
     """Return sorted list of tickers that have price history in stock_prices."""
     init_schema()

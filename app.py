@@ -25,6 +25,9 @@ from tools.cashflow_statement import build_cashflow_payload , get_cashflow_state
 from tools.balance_sheet_statement import build_balance_sheet_payload , get_balance_sheet
 from tools.income_statement import build_income_statement_payload , get_income_statement
 from tools.quant import build_quant_payload
+from tools.hedge import (
+    analyze_hedge_pair, find_sector_compatible_hedges, reset_hedge_cache,
+)
 from tools.stat_arb import (
     build_pair_payload, build_stat_arb_payload, parse_stat_arb_params,
 )
@@ -927,6 +930,35 @@ def api_quant(ticker):
         return jsonify({"error": f"Failed to load quantitative analysis: {str(e)}"}), 500
 
 
+@app.route("/api/quant/<ticker>/hedge/candidates")
+def api_quant_hedge_candidates(ticker):
+    """Sector-wise hedge compatibility scan for one Quant stock vs the Nifty 500."""
+    sector = request.args.get("sector", "ALL")
+    mode = request.args.get("mode", "all")
+    try:
+        limit = int(request.args.get("limit", "80"))
+    except ValueError:
+        limit = 80
+    try:
+        return jsonify(find_sector_compatible_hedges(ticker, sector=sector, mode=mode, limit=limit))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 404
+    except Exception as e:
+        return jsonify({"error": f"Failed to scan hedge candidates: {str(e)}"}), 500
+
+
+@app.route("/api/quant/<ticker>/hedge/compare")
+def api_quant_hedge_compare(ticker):
+    """Head-to-head hedge analysis of Quant stock A against comparison stock B."""
+    vs_ticker = request.args.get("vs")
+    try:
+        return jsonify(analyze_hedge_pair(ticker, vs_ticker))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Failed to compute hedge comparison: {str(e)}"}), 500
+
+
 @app.route("/stat_arb")
 @app.route("/stat_arb/<ticker>")
 def stat_arb_page(ticker=None):
@@ -1100,6 +1132,7 @@ def api_reload():
         return jsonify({"error": "invalid token"}), 403
     reset_caches()
     reset_market_cache()
+    reset_hedge_cache()
     return jsonify({"status": "ok", "detail": "postgresql caches reset"})
 
 
