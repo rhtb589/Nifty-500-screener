@@ -3,10 +3,20 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
+import sys
 import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+
+if __package__ in (None, ""):
+    _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if _REPO_ROOT not in sys.path:
+        sys.path.insert(0, _REPO_ROOT)
+    import tools.news  # noqa: F401
+
+    __package__ = "tools.news"
 
 from tools.db import (
     get_news_event_by_id,
@@ -356,3 +366,9 @@ def get_recommendation_detail(ticker: str) -> Optional[Dict[str, Any]]:
 
 def get_sources_list() -> List[Dict[str, str]]:
     return FREE_FINANCIAL_SOURCES
+
+
+if __name__ == "__main__":
+    _load_events_map()
+    summary = NewsScheduler(refresh_callback=execute_feed_refresh).trigger_immediate_refresh()
+    print(json.dumps(summary, indent=2))
